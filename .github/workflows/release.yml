@@ -26,12 +26,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.ver.outputs.ver }}
+      publish: ${{ steps.ver.outputs.publish }}
+      mode: ${{ steps.ver.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      # spec: INGREDIENTS.md "Declared state" -- a push to main publishes exactly when release-needed.sh
+      #       finds no release carrying this declared state; INGREDIENTS.md "## Versioning" declares
+      #       self-upstream-date, so release-version.sh derives it and check-release-version.sh refuses a
+      #       mismatch, or a publishing run without its notes, before anything builds
+      - name: Version (YYYYMMDD.N) + publish decision
+        id: ver
+        env:
+          LOCAL_RELEASE: ${{ inputs.local_release }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          ver="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product fleet --mode "$mode")"
+          pub=no
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_EVENT_NAME" = push ]; then
+              if [ "$mode" = local ]; then
+                pub=yes
+              else
+                digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
+                answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$ver")"
+                echo "release-needed: $answer"
+                if [ "$answer" = PUBLISH ]; then pub=yes; fi
+              fi
+            fi
+          fi
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product fleet --version "$ver" --sha "$GITHUB_SHA" \
+            --mode "$mode" --publishing "$pub"
+          { echo "ver=$ver"; echo "publish=$pub"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          echo "version=$ver publish=$pub mode=$mode"
+
   build:
+    needs: version-check
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    outputs:
-      ver: ${{ steps.ver.outputs.ver }}
-      publish: ${{ steps.ver.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,33 +104,6 @@ jobs:
       - name: Record the pre-build tree
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
 
-      # spec: INGREDIENTS.md "Declared state" -- a push to main publishes exactly when release-needed.sh
-      #       finds no release carrying this declared state; shipyard SKILL.md "Versioning" -- fleet is its
-      #       own upstream, so the version is the derived YYYYMMDD.N
-      - name: Version (YYYYMMDD.N) + publish decision
-        id: ver
-        env:
-          LOCAL_RELEASE: ${{ inputs.local_release }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          ver="$(sh "$SHIPYARD_SCRIPTS/self-upstream-version.sh")"
-          pub=no
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_EVENT_NAME" = push ]; then
-              if [ "$LOCAL_RELEASE" = true ]; then
-                pub=yes
-              else
-                digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
-                answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$ver")"
-                echo "release-needed: $answer"
-                if [ "$answer" = PUBLISH ]; then pub=yes; fi
-              fi
-            fi
-          fi
-          { echo "ver=$ver"; echo "publish=$pub"; } >> "$GITHUB_OUTPUT"
-          echo "version=$ver publish=$pub"
-
       - name: Fetch clang22, for lipo and the Mach-O readers
         run: |
           set -eu
@@ -114,7 +127,7 @@ jobs:
 
       - name: Build the universal darwin binary and the Linux binary, then the compat guard
         env:
-          VER: ${{ steps.ver.outputs.ver }}
+          VER: ${{ needs.version-check.outputs.version }}
         run: |
           set -eu
           sh build/build-universal.sh "$GO_DARWIN" "$GO_UPSTREAM" "$MAVERICKS_BUILD_ROOT/fleet-darwin" "$VER"
@@ -127,7 +140,7 @@ jobs:
 
       - name: Package the .pkg and the Linux tarball
         env:
-          VER: ${{ steps.ver.outputs.ver }}
+          VER: ${{ needs.version-check.outputs.version }}
         run: |
           set -eu
           sh build/package.sh "$VER" "$MAVERICKS_BUILD_ROOT/fleet-darwin/mavergreen-fleet" "$DIST" "$MAVERICKS_BUILD_ROOT/fleet-linux/mavergreen-fleet"
@@ -138,7 +151,7 @@ jobs:
 
       - name: Release notes, with the declared state recorded
         env:
-          VER: ${{ steps.ver.outputs.ver }}
+          VER: ${{ needs.version-check.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
@@ -149,7 +162,7 @@ jobs:
 
       - name: Artifact conformance
         env:
-          VER: ${{ steps.ver.outputs.ver }}
+          VER: ${{ needs.version-check.outputs.version }}
         run: |
           set -eu
           facts="$(sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" "$DIST" "$VER")"
@@ -172,7 +185,7 @@ jobs:
   # platform: mavericks-vm boots its 10.9 guest under KVM on a Linux runner, so this job spends no macOS
   #           runner; packages: write is the guest image's, which mavericks-vm pulls from GHCR
   on-mavericks:
-    needs: [build]
+    needs: [version-check, build]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -190,7 +203,7 @@ jobs:
       - name: Install the pkg on Mac OS X 10.9 and run the smoke test
         uses: Mavergreen/mavericks-vm@v1
         env:
-          FLEET_VERSION_UNDER_TEST: ${{ needs.build.outputs.ver }}
+          FLEET_VERSION_UNDER_TEST: ${{ needs.version-check.outputs.version }}
         with:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           envs: FLEET_VERSION_UNDER_TEST
@@ -207,26 +220,28 @@ jobs:
             [ "$rc" -eq 0 ] || { echo "smoke-mavericks.sh exited $rc (77 is a skip, a failure here)"; exit 1; }
 
   publish:
-    needs: [build, on-mavericks]
-    if: needs.build.outputs.publish == 'yes'
+    needs: [version-check, build, on-mavericks]
+    if: needs.version-check.outputs.publish == 'yes'
     permissions:
       contents: write
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
     with:
-      version: ${{ needs.build.outputs.ver }}
+      version: ${{ needs.version-check.outputs.version }}
+      product: fleet
+      release-mode: ${{ needs.version-check.outputs.mode }}
       artifact: fleet
 
   retry:
-    needs: [build, publish]
+    needs: [version-check, build, publish]
     if: always() && needs.publish.result == 'failure'
     permissions: { contents: read, actions: write }
     uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1
-    with: { version: "${{ needs.build.outputs.ver }}" }
+    with: { version: "${{ needs.version-check.outputs.version }}" }
 
   required:
     name: required (release)
     if: always()
-    needs: [build, on-mavericks, publish, retry]
+    needs: [version-check, build, on-mavericks, publish, retry]
     runs-on: ubuntu-latest
     steps:
       - uses: Mavergreen/shipyard/.github/actions/required-gate@v1
