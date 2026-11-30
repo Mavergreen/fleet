@@ -21,6 +21,10 @@ of either pin, which is declared state, releases by itself on its push to main. 
 `repackage-on-ingredient-bump.yml` caller: it would dispatch a second release for the same push. fleet ships
 no Sparkle updater and no feed, and signs nothing, so there is no `scan-for-key.yml` job either.
 
+## Versioning
+
+- self-upstream-date
+
 ## Declared state
 
 - upstream: UPSTREAM_VERSION

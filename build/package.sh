@@ -30,7 +30,7 @@ cp "$ROOT/man/mavergreen-fleet.1" "$STAGE/root/usr/local/mavergreen/fleet/share/
 chmod 644 "$STAGE/root/usr/local/mavergreen/fleet/share/man/man1/mavergreen-fleet.1"
 
 sh "$SHIPYARD/stage_product.sh" --stage "$STAGE/root" --product fleet \
-  --name "Fleet for Mavericks" --version "$VER" --scripts-out "$STAGE/scripts" >&2
+  --name "Fleet for Mavericks" --version "$VER" --slim-host 'bin/*' --scripts-out "$STAGE/scripts" >&2
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
   SOURCE_DATE_EPOCH="$(cd "$ROOT" && git log -1 --format=%ct)"
   export SOURCE_DATE_EPOCH
