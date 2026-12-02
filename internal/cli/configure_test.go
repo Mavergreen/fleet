@@ -106,17 +106,31 @@ func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
 					var report struct {
 						Schema, Command string
 						Complete        bool
-						PolicyVersion   string                    `json:"policy_version"`
-						Verdicts        []configuration.Verdict   `json:"verdicts"`
-						Operations      []configuration.Operation `json:"operations"`
-						Pending         []configuration.Operation `json:"pending_interaction"`
-						Plan            *configuration.Plan       `json:"plan"`
+						PolicyVersion   string                   `json:"policy_version"`
+						Principal       *configuration.Principal `json:"principal"`
+						SourceRevision  string                   `json:"source_revision"`
+						SourceDigest    string                   `json:"source_digest"`
+						Capabilities    []struct {
+							Capability string                          `json:"capability"`
+							Status     configuration.ObservationStatus `json:"status"`
+							Principal  string                          `json:"principal"`
+						} `json:"capabilities"`
+						Verdicts   []configuration.Verdict   `json:"verdicts"`
+						Operations []configuration.Operation `json:"operations"`
+						Pending    []configuration.Operation `json:"pending_interaction"`
+						Plan       *configuration.Plan       `json:"plan"`
 					}
 					if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 						t.Fatalf("invalid JSON %v: %s", err, out)
 					}
 					if report.Schema != "fleet/v1" || report.Command != "configure" || report.Complete == blocked || report.PolicyVersion != "fixture/1" || len(report.Verdicts) != 1 || report.Pending == nil || report.Operations == nil {
 						t.Fatalf("incomplete report: %+v", report)
+					}
+					if report.Principal == nil || report.Principal.ID != 7 || report.Principal.Login != "operator" || report.Principal.TokenKind != "unknown" || report.SourceRevision != revision || report.SourceDigest != source || len(report.Capabilities) != 1 || report.Capabilities[0].Capability != "github-automerge" || report.Capabilities[0].Status != configuration.Observed || report.Capabilities[0].Principal != "github.com/operator" {
+						t.Fatalf("audit did not identify account/source and actual credential reads: %+v", report)
+					}
+					if strings.Contains(out.String(), "fixture-token") {
+						t.Fatal("audit printed credential material")
 					}
 					if dry && (report.Plan == nil || report.Plan.RepositoryID != 123 || report.Plan.PrincipalID != 7) {
 						t.Fatalf("plan lacks identity: %+v", report.Plan)

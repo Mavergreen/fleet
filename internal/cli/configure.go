@@ -15,16 +15,48 @@ import (
 
 const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply]"
 
+type capabilityObservation struct {
+	Rule       string                          `json:"rule"`
+	Subject    string                          `json:"subject"`
+	Capability string                          `json:"capability"`
+	Principal  string                          `json:"principal"`
+	Status     configuration.ObservationStatus `json:"status"`
+	Locator    string                          `json:"locator"`
+	SampledAt  string                          `json:"sampled_at"`
+}
+
 type configureReport struct {
-	Complete      bool                      `json:"complete"`
-	PolicyVersion string                    `json:"policy_version"`
-	ObservedAt    string                    `json:"observed_at"`
-	Checked       render.Checked            `json:"checked"`
-	Verdicts      []configuration.Verdict   `json:"verdicts"`
-	Operations    []configuration.Operation `json:"operations"`
-	Pending       []configuration.Operation `json:"pending_interaction"`
-	Results       []configuration.Result    `json:"results"`
-	Plan          *configuration.Plan       `json:"plan,omitempty"`
+	Principal      *configuration.Principal  `json:"principal,omitempty"`
+	SourceRevision string                    `json:"source_revision,omitempty"`
+	SourceDigest   string                    `json:"source_digest,omitempty"`
+	Capabilities   []capabilityObservation   `json:"capabilities"`
+	Complete       bool                      `json:"complete"`
+	PolicyVersion  string                    `json:"policy_version"`
+	ObservedAt     string                    `json:"observed_at"`
+	Checked        render.Checked            `json:"checked"`
+	Verdicts       []configuration.Verdict   `json:"verdicts"`
+	Operations     []configuration.Operation `json:"operations"`
+	Pending        []configuration.Operation `json:"pending_interaction"`
+	Results        []configuration.Result    `json:"results"`
+	Plan           *configuration.Plan       `json:"plan,omitempty"`
+}
+
+// Expose the observed account and access results without credential values.
+// An observed API read remains separate from the policy verdict and runtime proof.
+func (r *configureReport) accountAndAccess(a configuration.AuditResult) {
+	principal := a.Principal
+	r.Principal = &principal
+	r.SourceRevision = a.Desired.Revision
+	r.SourceDigest = a.Desired.SourceDigest
+	r.Capabilities = []capabilityObservation{}
+	type key struct{ rule, subject string }
+	capabilities := map[key]string{}
+	for _, requirement := range a.Desired.Requirements {
+		capabilities[key{requirement.Rule, requirement.Subject}] = requirement.Capability
+	}
+	for _, observation := range a.Observations {
+		r.Capabilities = append(r.Capabilities, capabilityObservation{Rule: observation.Rule, Subject: observation.Subject, Capability: capabilities[key{observation.Rule, observation.Subject}], Principal: observation.Principal, Status: observation.Status, Locator: observation.Locator, SampledAt: observation.SampledAt})
+	}
 }
 
 func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
@@ -40,7 +72,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return 2
 	}
 	now := e.Now()
-	report := configureReport{ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
+	report := configureReport{Capabilities: []capabilityObservation{}, ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
 	finish := func(code int) int {
 		if asJSON {
 			if err := render.JSON(e.Stdout, "configure", report, now); err != nil {
@@ -49,6 +81,12 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			}
 		} else {
 			var text strings.Builder
+			if report.Principal != nil {
+				fmt.Fprintf(&text, "account: %s/%s (id %d; credential type %s)\n", report.Principal.Host, report.Principal.Login, report.Principal.ID, report.Principal.TokenKind)
+			}
+			if report.SourceRevision != "" {
+				fmt.Fprintf(&text, "source: %s\n", report.SourceRevision)
+			}
 			for _, v := range report.Verdicts {
 				fmt.Fprintf(&text, "%s %s: %s (%s)\n", v.Subject, v.Rule, v.Status, v.Remedy)
 			}
@@ -99,6 +137,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
+	report.accountAndAccess(audit)
 	report.Complete = audit.Evaluation.Complete
 	report.PolicyVersion = audit.Desired.PolicyVersion
 	report.Checked.Repos = 1
@@ -126,6 +165,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			return blocked(configuration.ErrProtocol)
 		}
 		audit = *applied.Audit
+		report.accountAndAccess(audit)
 		report.Complete = audit.Evaluation.Complete
 		report.PolicyVersion = audit.Desired.PolicyVersion
 		report.Verdicts = audit.Evaluation.Verdicts

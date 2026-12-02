@@ -48,7 +48,7 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 	if repo.ID <= 0 || !strings.EqualFold(repo.FullName, repository) {
 		return AuditResult{}, ErrProtocol
 	}
-	principal := Principal{Login: user.Login, ID: user.ID, Host: "github.com"}
+	principal := Principal{Login: user.Login, ID: user.ID, Host: "github.com", TokenKind: "unknown"}
 	observations, err := Observe(ctx, c, desired, principal, now)
 	if err != nil {
 		return AuditResult{}, err

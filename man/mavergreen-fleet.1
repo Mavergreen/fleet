@@ -197,6 +197,16 @@ is RFC 3339; for
 it is when the oldest failure in the current streak finished.
 .El
 .Ss configure
+.Li principal
+identifies the observed account without credential values.
+Its credential type remains unknown unless independently established.
+.Li source_revision
+and
+.Li source_digest
+bind the source inspected by the audit.
+.Li capabilities
+records each API observation status and resource locator separately from the policy verdict;
+a successful metadata read is not runtime credential proof.
 .Li complete
 is true only when every desired requirement has a verified verdict.
 .Li policy_version
