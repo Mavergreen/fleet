@@ -133,7 +133,8 @@ func OpenPulls(ctx context.Context, c ghapi.Client, org, repo string) ([]Pull, e
 
 // HeadChecks reads the check runs and commit statuses on sha and summarises
 // them: red if anything failed, else pending if anything is unfinished, else
-// green. Since falls back to created when nothing has a time. The
+// green only with affirmative successful evidence; empty, skipped and unknown
+// evidence is unproven. Since falls back to created when nothing has a time. The
 // ingredients-settled status is returned separately and never colours the head.
 func HeadChecks(ctx context.Context, c ghapi.Client, org, repo, sha string, created time.Time) (CheckState, *Status, error) {
 	cs, settled, _, err := HeadChecksDetail(ctx, c, org, repo, sha, created)
@@ -152,6 +153,7 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 	crPath := fmt.Sprintf("%s/commits/%s/check-runs?per_page=100", base(org, repo), sha)
 	type checkRun struct {
 		Name       string `json:"name"`
+		HeadSHA    string `json:"head_sha"`
 		CheckSuite struct {
 			ID int64 `json:"id"`
 		} `json:"check_suite"`
@@ -187,6 +189,7 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 	var settled *Status
 	var reds []RedCheck
 	red, pending := false, false
+	success, unproven := false, false
 	approvalOnly := true // every red item is a run awaiting approval
 	var since time.Time
 	later := func(t time.Time) {
@@ -195,6 +198,10 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 		}
 	}
 	for _, k := range checkRuns {
+		if k.HeadSHA != "" && k.HeadSHA != sha {
+			unproven = true
+			continue
+		}
 		if k.Status != "completed" {
 			pending = true
 			later(k.StartedAt)
@@ -202,10 +209,14 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 		}
 		later(k.CompletedAt)
 		switch k.Conclusion {
+		case "success":
+			success = true
 		case "failure", "timed_out", "cancelled", "action_required":
 			red = true
 			approvalOnly = approvalOnly && k.Conclusion == "action_required"
 			reds = append(reds, RedCheck{Name: k.Name, CheckSuiteID: k.CheckSuite.ID})
+		default:
+			unproven = true
 		}
 	}
 	for _, s := range st.Statuses {
@@ -215,12 +226,16 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 		}
 		later(s.UpdatedAt)
 		switch s.State {
+		case "success":
+			success = true
 		case "failure", "error":
 			red = true
 			approvalOnly = false
 			reds = append(reds, RedCheck{Name: s.Context, IsStatus: true})
 		case "pending":
 			pending = true
+		default:
+			unproven = true
 		}
 	}
 	var cs CheckState
@@ -230,6 +245,8 @@ func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string
 		cs.NeedsApproval = approvalOnly
 	case pending:
 		cs.State = "pending"
+	case unproven || !success:
+		cs.State = "unproven"
 	default:
 		cs.State = "green"
 	}
@@ -277,6 +294,12 @@ func (r Run) Failed() bool {
 type Workflow struct {
 	ID   int64
 	Name string
+	Path string
+}
+
+// RunApplicability delegates trigger decisions to the trusted shared reader.
+type RunApplicability interface {
+	Applicable(context.Context, string, string, string, string, string) (bool, error)
 }
 
 // WorkflowRuns holds a workflow's newest run on main and its newest scheduled
@@ -317,7 +340,7 @@ func streakOf(runs []Run) Streak {
 // LatestRuns returns, for each active workflow (sorted by ID), its newest run
 // on main and newest scheduled run. A failure to list workflows is returned as
 // err; failures of single run queries are returned in unread and skipped.
-func LatestRuns(ctx context.Context, c ghapi.Client, org, repo string) (wrs []WorkflowRuns, unread []error, err error) {
+func LatestRuns(ctx context.Context, c ghapi.Client, org, repo string, policies ...RunApplicability) (wrs []WorkflowRuns, unread []error, err error) {
 	wpath := base(org, repo) + "/actions/workflows"
 	var active []Workflow
 	err = c.GetPaged(ctx, wpath, func(raw json.RawMessage) error {
@@ -325,12 +348,13 @@ func LatestRuns(ctx context.Context, c ghapi.Client, org, repo string) (wrs []Wo
 			ID    int64  `json:"id"`
 			Name  string `json:"name"`
 			State string `json:"state"`
+			Path  string `json:"path"`
 		}
 		if err := json.Unmarshal(raw, &w); err != nil {
 			return err
 		}
 		if w.State == "active" {
-			active = append(active, Workflow{w.ID, w.Name})
+			active = append(active, Workflow{ID: w.ID, Name: w.Name, Path: w.Path})
 		}
 		return nil
 	})
@@ -357,6 +381,20 @@ func LatestRuns(ctx context.Context, c ghapi.Client, org, repo string) (wrs []Wo
 				dup = dup || r.ID == resp.Runs[0].ID
 			}
 			if !dup {
+				if len(policies) > 0 {
+					if len(policies) != 1 || policies[0] == nil {
+						unread = append(unread, fmt.Errorf("workflow applicability unavailable for %s", w.Path))
+						continue
+					}
+					applies, err := policies[0].Applicable(ctx, org, repo, w.Path, resp.Runs[0].Event, resp.Runs[0].HeadBranch)
+					if err != nil {
+						unread = append(unread, fmt.Errorf("workflow applicability %s: %w", w.Path, err))
+						continue
+					}
+					if !applies {
+						continue
+					}
+				}
 				wr.Runs = append(wr.Runs, resp.Runs[0])
 				wr.Streaks = append(wr.Streaks, streakOf(resp.Runs))
 			}

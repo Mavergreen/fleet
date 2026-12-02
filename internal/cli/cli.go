@@ -12,6 +12,7 @@ import (
 
 	"github.com/Mavergreen/fleet/internal/attention"
 	"github.com/Mavergreen/fleet/internal/auth"
+	"github.com/Mavergreen/fleet/internal/configuration"
 	"github.com/Mavergreen/fleet/internal/ghapi"
 	"github.com/Mavergreen/fleet/internal/render"
 	"github.com/Mavergreen/fleet/internal/retry"
@@ -177,7 +178,9 @@ func runAttention(ctx context.Context, e Env, _ []string, asJSON bool) int {
 	// One memo for the invocation: Collect and remediate's planning read
 	// many of the same endpoints.
 	m := ghapi.NewMemo(c)
-	fs, checked, err := attention.Collect(ctx, m, org, "", retry.NewAttention(m, org, scripts(e), now), now)
+	policyScripts := scripts(e)
+	policy := configuration.NewRunPolicy(m, policyScripts)
+	fs, checked, err := attention.Collect(ctx, m, org, "", retry.NewAttention(m, org, policyScripts, now), now, policy)
 	if err != nil {
 		fmt.Fprintf(e.Stderr, "mavergreen-fleet: %v\n", err)
 		return 1
@@ -208,7 +211,9 @@ func runRemediate(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return 1
 	}
 	now := e.Now()
-	results, repos, err := retry.Remediate(ctx, c, org, scripts(e), now, dry)
+	policyScripts := scripts(e)
+	policy := configuration.NewRunPolicy(ghapi.NewMemo(c), policyScripts)
+	results, repos, err := retry.Remediate(ctx, c, org, policyScripts, now, dry, policy)
 	if err != nil {
 		fmt.Fprintf(e.Stderr, "mavergreen-fleet: %v\n", err)
 		return 1

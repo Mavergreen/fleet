@@ -40,7 +40,7 @@ const settledContext = "ingredients-settled"
 // Collect reads the org and returns findings plus what was checked. An empty
 // maintainer is taken from GET /user. Per-endpoint failures become cannot-read
 // findings; only failures that prevent any work (repo list, identity) are errors.
-func Collect(ctx context.Context, c ghapi.Client, org, maintainer string, r Retry, now time.Time) ([]model.Finding, render.Checked, error) {
+func Collect(ctx context.Context, c ghapi.Client, org, maintainer string, r Retry, now time.Time, policies ...RunApplicability) ([]model.Finding, render.Checked, error) {
 	if maintainer == "" {
 		var u user
 		if err := c.Get(ctx, "/user", &u); err != nil {
@@ -59,7 +59,7 @@ func Collect(ctx context.Context, c ghapi.Client, org, maintainer string, r Retr
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = collectRepo(ctx, c, org, name, maintainer, r, now)
+			results[i] = collectRepo(ctx, c, org, name, maintainer, r, now, policies...)
 		}()
 	}
 	wg.Wait()
@@ -86,6 +86,7 @@ type repoCollector struct {
 	org, repo  string
 	maintainer string
 	r          Retry
+	policies   []RunApplicability
 	now        time.Time
 	res        repoResult
 	retrying   map[string]bool // PR items with a retry finding from r
@@ -107,8 +108,8 @@ func (rc *repoCollector) unreadErr(what string, err error) {
 	rc.unread(what, err)
 }
 
-func collectRepo(ctx context.Context, c ghapi.Client, org, repo, maintainer string, r Retry, now time.Time) repoResult {
-	rc := &repoCollector{ctx: ctx, c: c, org: org, repo: repo, maintainer: maintainer, r: r, now: now}
+func collectRepo(ctx context.Context, c ghapi.Client, org, repo, maintainer string, r Retry, now time.Time, policies ...RunApplicability) repoResult {
+	rc := &repoCollector{ctx: ctx, c: c, org: org, repo: repo, maintainer: maintainer, r: r, now: now, policies: policies}
 	// Retries fleet already requested come first: such a PR is reported by
 	// its retry finding, not again by its red or green age.
 	progress, err := r.InProgress(ctx, repo)
@@ -240,7 +241,7 @@ func (rc *repoCollector) issues() {
 // workflows flags each active workflow whose newest run on main, or newest
 // scheduled run, did not succeed. Newest-first means one run per query is enough.
 func (rc *repoCollector) workflows() {
-	wrs, unread, err := LatestRuns(rc.ctx, rc.c, rc.org, rc.repo)
+	wrs, unread, err := LatestRuns(rc.ctx, rc.c, rc.org, rc.repo, rc.policies...)
 	if err != nil {
 		rc.unreadErr(rc.base()+"/actions/workflows", err)
 		return

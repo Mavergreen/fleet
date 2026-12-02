@@ -11,7 +11,7 @@ import (
 const stuckAfter = 24 * time.Hour
 
 type CheckState struct {
-	State string // "green" | "red" | "pending"
+	State string // "green" | "red" | "pending" | "unproven"
 	Since time.Time
 	// NeedsApproval: red only because runs await approval (action_required).
 	NeedsApproval bool
@@ -71,6 +71,14 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 	f := model.Finding{Repo: pr.Repo, Item: item(pr.Repo, pr.Number), URL: pr.URL, Kind: model.KindStuckPR}
 
 	switch pr.Checks.State {
+	case "unproven":
+		d := now.Sub(pr.Checks.Since)
+		if d > stuckAfter {
+			f.Since = pr.Checks.Since
+			f.Why = "checks unproven, unmerged " + age(d)
+			f.Fix = "verify workflow triggers and required successful checks for the current head"
+			return f, true
+		}
 	case "red":
 		d := now.Sub(pr.Checks.Since)
 		if d <= stuckAfter {

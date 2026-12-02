@@ -85,8 +85,8 @@ type Result struct {
 // main or scheduled run, whether to tick, re-run or report. It writes nothing.
 // Only failing to identify the token's user or to list repos is an error;
 // anything else unreadable becomes a report naming what could not be read.
-func Plan(ctx context.Context, c ghapi.Client, org string, scripts string, now time.Time) ([]Action, error) {
-	actions, _, err := planOrg(ctx, c, org, scripts, now)
+func Plan(ctx context.Context, c ghapi.Client, org string, scripts string, now time.Time, policies ...attention.RunApplicability) ([]Action, error) {
+	actions, _, err := planOrg(ctx, c, org, scripts, now, policies...)
 	return actions, err
 }
 
@@ -94,9 +94,9 @@ func Plan(ctx context.Context, c ghapi.Client, org string, scripts string, now t
 // and how many repos were checked. Planning reads through a per-call memo;
 // Apply gets c itself, since its guard against a concurrent remediate is
 // that it re-reads fresh state.
-func Remediate(ctx context.Context, c ghapi.Client, org, scripts string, now time.Time, dryRun bool) ([]Result, int, error) {
+func Remediate(ctx context.Context, c ghapi.Client, org, scripts string, now time.Time, dryRun bool, policies ...attention.RunApplicability) ([]Result, int, error) {
 	m := ghapi.NewMemo(c)
-	actions, n, err := planOrg(ctx, m, org, scripts, now)
+	actions, n, err := planOrg(ctx, m, org, scripts, now, policies...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -128,7 +128,7 @@ func workflowChanged(body string) bool {
 		(strings.Contains(b, "changed") || strings.Contains(b, "modified") || strings.Contains(b, "updated"))
 }
 
-func planOrg(ctx context.Context, c ghapi.Client, org string, scripts string, now time.Time) ([]Action, int, error) {
+func planOrg(ctx context.Context, c ghapi.Client, org string, scripts string, now time.Time, policies ...attention.RunApplicability) ([]Action, int, error) {
 	login, err := whoami(ctx, c)
 	if err != nil {
 		return nil, 0, err
@@ -143,7 +143,7 @@ func planOrg(ctx context.Context, c ghapi.Client, org string, scripts string, no
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			plans[i] = planRepo(ctx, c, org, repo, scripts, login, now, false)
+			plans[i] = planRepo(ctx, c, org, repo, scripts, login, now, false, policies...)
 		}()
 	}
 	wg.Wait()
@@ -231,6 +231,7 @@ type planner struct {
 	// a PR only when Retryable asks (lazily, under mu), and skip main and
 	// scheduled runs, whose verdicts attention never uses.
 	progress bool
+	policies []attention.RunApplicability
 	mu       sync.Mutex
 	pending  map[int]attention.Pull // progress: PRs not yet planned
 
@@ -246,9 +247,9 @@ type planner struct {
 	findings   []model.Finding
 }
 
-func planRepo(ctx context.Context, c ghapi.Client, org, repo, scripts, login string, now time.Time, progress bool) *planner {
+func planRepo(ctx context.Context, c ghapi.Client, org, repo, scripts, login string, now time.Time, progress bool, policies ...attention.RunApplicability) *planner {
 	p := &planner{ctx: ctx, c: c, org: org, repo: repo, scripts: scripts, login: login, now: now,
-		progress: progress, comments: map[int][]ghComment{}, headRuns: map[string][]attention.Run{},
+		progress: progress, policies: policies, comments: map[int][]ghComment{}, headRuns: map[string][]attention.Run{},
 		retryable: map[int]string{}, unreadable: map[int]error{}, pending: map[int]attention.Pull{}}
 	pulls, err := attention.OpenPulls(ctx, c, org, repo)
 	if err != nil {
@@ -481,7 +482,7 @@ func sortedKeys(m map[string]bool) []string {
 
 // runs plans each active workflow's newest main run and newest scheduled run.
 func (p *planner) runs() {
-	wrs, unread, err := attention.LatestRuns(p.ctx, p.c, p.org, p.repo)
+	wrs, unread, err := attention.LatestRuns(p.ctx, p.c, p.org, p.repo, p.policies...)
 	if err != nil {
 		p.reportErr(0, 0, readNote(err), err)
 		return
