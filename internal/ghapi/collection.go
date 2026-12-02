@@ -7,6 +7,9 @@ import (
 	"errors"
 )
 
+// ArrayCollection requires a bare JSON array, rather than guessing an envelope.
+const ArrayCollection = "@array"
+
 // CollectionReader preserves the expected API envelope through paging and memo
 // replay. An arbitrary empty array is not evidence that a resource is absent.
 type CollectionReader interface {
@@ -29,6 +32,17 @@ func (c *client) GetPagedCollection(ctx context.Context, path, collection string
 func collectionItems(body []byte, collection string) ([]json.RawMessage, error) {
 	if collection == "" {
 		return items(body)
+	}
+	if collection == ArrayCollection {
+		raw := bytes.TrimSpace(body)
+		if len(raw) == 0 || raw[0] != '[' {
+			return nil, errors.New("github: expected bare array unavailable")
+		}
+		var result []json.RawMessage
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {

@@ -49,6 +49,13 @@ printf '%s\n' "$@"
 	if !strings.Contains(string(result.Stdout), root) || strings.Contains(string(result.Stdout), "fixture-token-never-forward") {
 		t.Fatal("argv or credential boundary failed")
 	}
+	result, err = r.Run(context.Background(), []string{"release-plan", "--root", root}, []byte("context"))
+	if err != nil || result.ExitCode != 0 || !strings.Contains(string(result.Stdout), root) {
+		t.Fatalf("release planning escaped/refused credential-free runner: %+v %v", result, err)
+	}
+	if _, err = r.Run(context.Background(), []string{"release-plan", "--root", trusted}, nil); !errors.Is(err, ErrProtocol) {
+		t.Fatal("release planner accepted a different source root")
+	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("product hook executed")
 	}

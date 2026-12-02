@@ -52,6 +52,7 @@ func commands() []Command {
 	return []Command{
 		{Name: "attention", Usage: "attention", Summary: "what needs a human, most urgent first", Run: runAttention},
 		{Name: "configure", Usage: configureUsage, Summary: "audit source-bound repository configuration", Run: runConfigure},
+		{Name: "release-plan", Usage: releasePlanUsage, Summary: "preview a source-bound release plan with fresh observations", Run: runReleasePlan},
 		{Name: "remediate", Usage: remediateUsage, Summary: "retry failures known to be transient", Run: runRemediate},
 		{Name: "timing", Usage: timingArgs, Summary: "where Actions time goes", Run: runTiming},
 		{Name: "graph", Usage: graphArgs, Summary: "which repos build on which", Run: runGraph},

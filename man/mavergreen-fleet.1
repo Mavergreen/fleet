@@ -63,6 +63,17 @@ Each finding ends with what to do about it.
 A red workflow says how many runs in a row have failed and since when,
 and names the failing job and step, with the step's error when GitHub recorded one.
 An empty list still says what was checked.
+.It Cm release-plan Op Fl -root Ar directory Fl -context Ar file
+Previews a release with fresh repository-specific published-release observations
+and trusted installed Shipyard policy. Standard output is a versioned native
+plan; with
+.Fl -json
+it is included as
+.Ql plan_records .
+Unreadable or incomplete pages, changed history, and identity mismatches fail
+without returning a partial plan. Product derivation hooks are not executed.
+The plan describes required proofs and carries no execution authority;
+it neither changes configuration nor publishes a release.
 .It Cm configure Fl -repo Ar owner/repo
 Audits the exact repository against trusted installed Shipyard policy and a local source checkout.
 .Fl -root
