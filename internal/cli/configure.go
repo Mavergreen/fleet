@@ -91,7 +91,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
-	client, err := connect(e)
+	client, err := connectScoped(e, absolute)
 	if err != nil {
 		return blocked(err)
 	}

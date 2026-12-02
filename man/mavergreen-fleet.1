@@ -301,9 +301,16 @@ Says propagation timings are not yet available.
 .Sh ENVIRONMENT
 .Bl -tag -width SHIPYARD_SCRIPTS
 .It Ev GH_TOKEN
-The token, when set; otherwise what
-.Ql gh auth token
-prints.
+The token, when set; otherwise
+.Ev GITHUB_TOKEN ,
+then the existing host gh credential store.
+.Cm configure
+uses a host gh outside the product checkout, with
+.Fl -hostname Cm github.com
+and
+.Fl -no-refresh ;
+lookup cannot create or refresh a credential.
+An older gh without the no-refresh option requires an existing environment token or a compatible gh.
 .It Ev SHIPYARD_SCRIPTS
 Where trusted Shipyard scripts are, for configuration policy, current workflow applicability,
 .Cm graph

@@ -4,20 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/Mavergreen/fleet/internal/hostexec"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // ExecRunner executes an explicitly selected trusted policy installation. The
 // product is data: no cwd, PATH entry, shell startup file or credential is inherited.
 type ExecRunner struct{ program, root string }
 
-func within(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
 func NewExecRunner(program, root string) (*ExecRunner, error) {
 	if !filepath.IsAbs(program) {
 		return nil, ErrProtocol
@@ -42,28 +38,12 @@ func NewExecRunner(program, root string) (*ExecRunner, error) {
 	if err != nil || !info.IsDir() {
 		return nil, ErrUnavailable
 	}
-	if within(physical, trusted) {
+	if hostexec.Within(physical, trusted) {
 		return nil, ErrProtocol
 	}
 	return &ExecRunner{program: trusted, root: physical}, nil
 }
-func (r *ExecRunner) cleanPath() string {
-	var dirs []string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		physical, err := filepath.EvalSymlinks(dir)
-		if err != nil || within(r.root, physical) {
-			continue
-		}
-		info, err := os.Stat(physical)
-		if err == nil && info.IsDir() {
-			dirs = append(dirs, physical)
-		}
-	}
-	return strings.Join(dirs, string(os.PathListSeparator))
-}
+func (r *ExecRunner) cleanPath() string { return hostexec.SearchPath(r.root) }
 func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunResult, error) {
 	if r == nil || len(args) == 0 {
 		return RunResult{}, ErrUnavailable

@@ -239,3 +239,108 @@ esac
 		})
 	}
 }
+
+func TestConfigureCredentialLookupNeverRunsProductGH(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "product")
+	scripts := filepath.Join(base, "trusted", "scripts")
+	policy := filepath.Join(scripts, "policy")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(policy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(base, "product-gh-ran")
+	t.Setenv("CONFIGURE_GH_MARKER", marker)
+	if err := os.WriteFile(filepath.Join(root, "gh"), []byte("#!/bin/sh\nprintf executed > \"$CONFIGURE_GH_MARKER\"\nprintf 'fixture-token\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(policy, "remote.sh"), []byte("#!/bin/sh\nexit 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	e, _, _ := testEnv()
+	e.Getenv = func(k string) string {
+		if k == "SHIPYARD_SCRIPTS" {
+			return scripts
+		}
+		return ""
+	}
+	if code := Run([]string{"configure", "--repo", "Mavergreen/demo", "--root", root}, e); code == 0 {
+		t.Fatal("unverifiable audit passed")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("credential lookup executed product gh from PATH")
+	}
+}
+
+func TestConfigureCredentialLookupUsesExternalGHInPrivateCwd(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "product")
+	bin := filepath.Join(base, "host-bin")
+	scripts := filepath.Join(base, "trusted", "scripts")
+	policy := filepath.Join(scripts, "policy")
+	for _, p := range []string{root, bin, policy} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(base, "external-gh-ran")
+	startup := filepath.Join(root, "startup")
+	if err := os.WriteFile(startup, []byte("printf bad > \"$CONFIGURE_STARTUP_MARKER\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+bin)
+	t.Setenv("BASH_ENV", startup)
+	t.Setenv("ENV", startup)
+	t.Setenv("SSH_AUTH_SOCK", "fixture-agent")
+	t.Setenv("GH_TOKEN", "fixture-never-forward")
+	t.Setenv("GIT_DIR", root)
+	t.Setenv("CONFIGURE_EXTERNAL_MARKER", marker)
+	t.Setenv("CONFIGURE_STARTUP_MARKER", filepath.Join(base, "startup-ran"))
+	t.Setenv("CONFIGURE_PRODUCT_ROOT", root)
+	program := `#!/bin/sh
+set -eu
+[ "$#" = 5 ] && [ "$1" = auth ] && [ "$2" = token ] && [ "$3" = --hostname ] && [ "$4" = github.com ] && [ "$5" = --no-refresh ] || exit 90
+[ "$PWD" != "$CONFIGURE_PRODUCT_ROOT" ] || exit 91
+[ "${BASH_ENV+x}" != x ] && [ "${ENV+x}" != x ] && [ "${GH_TOKEN+x}" != x ] && [ "${SSH_AUTH_SOCK+x}" != x ] && [ "${GIT_DIR+x}" != x ] || exit 92
+printf executed > "$CONFIGURE_EXTERNAL_MARKER"
+printf 'external-fixture-token\n'
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(program), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(policy, "remote.sh"), []byte("#!/bin/sh\nexit 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := newClient
+	seen := false
+	newClient = func(token string, _ io.Writer) ghapi.Client {
+		if token != "external-fixture-token" {
+			t.Error("unexpected credential source")
+		}
+		seen = true
+		return ghapi.New("fixture", ghapi.Options{})
+	}
+	defer func() { newClient = old }()
+	e, _, _ := testEnv()
+	e.Getenv = func(k string) string {
+		if k == "SHIPYARD_SCRIPTS" {
+			return scripts
+		}
+		return ""
+	}
+	if code := Run([]string{"configure", "--repo", "Mavergreen/demo", "--root", root}, e); code == 0 {
+		t.Fatal("invalid source policy passed")
+	}
+	if !seen {
+		t.Fatal("existing external gh lookup did not run")
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "startup-ran")); !os.IsNotExist(err) {
+		t.Fatal("source startup hook executed beside credential lookup")
+	}
+}
