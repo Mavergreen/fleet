@@ -1,0 +1,148 @@
+package configuration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Mavergreen/fleet/internal/ghapi"
+)
+
+func TestAppInstallationCapabilityObservation(t *testing.T) {
+	for _, tc := range []struct {
+		name, selection, kind string
+		status                ObservationStatus
+		selected              bool
+	}{
+		{"all", "all", "oauth", Observed, true},
+		{"suspended", "all", "oauth", Observed, true},
+		{"unknown installation envelope", "all", "oauth", CannotRead, false},
+		{"unknown selection envelope", "selected", "unknown", CannotRead, false},
+		{"selected", "selected", "unknown", Observed, true},
+		{"selected absent", "selected", "unknown", Observed, false},
+		{"OAuth endpoint mismatch", "selected", "oauth", UnsupportedToken, false},
+		{"denied", "selected", "unknown", Denied, false},
+		{"missing installation", "selected", "unknown", Missing, false},
+		{"partial installation pages", "selected", "unknown", Transient, false},
+		{"partial selection pages", "selected", "unknown", Transient, false},
+		{"wrong organization", "selected", "unknown", CannotRead, false},
+		{"missing suspension fact", "selected", "unknown", CannotRead, false},
+		{"wrong repository identity", "selected", "unknown", CannotRead, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			userReads, writes := 0, 0
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method != "GET" {
+					writes++
+					w.WriteHeader(500)
+					return
+				}
+				switch r.URL.Path {
+				case "/repos/o/r":
+					fmt.Fprint(w, `{"id":17,"private":false}`)
+				case "/orgs/o/installations":
+					if tc.name == "unknown installation envelope" {
+						fmt.Fprint(w, `{"errors":[]}`)
+						return
+					}
+					if tc.name == "denied" {
+						w.WriteHeader(403)
+						return
+					}
+					if tc.name == "missing installation" {
+						fmt.Fprint(w, `{"installations":[]}`)
+						return
+					}
+					if tc.name == "partial installation pages" && r.URL.Query().Get("page") == "2" {
+						w.WriteHeader(503)
+						return
+					}
+					if tc.name == "partial installation pages" {
+						w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?per_page=100&page=2>; rel="next"`, r.Host, r.URL.Path))
+					}
+					owner := "o"
+					if tc.name == "wrong organization" {
+						owner = "another"
+					}
+					suspended := `,"suspended_at":null`
+					if tc.name == "suspended" {
+						suspended = `,"suspended_at":"2026-12-01T00:00:00Z"`
+					}
+					if tc.name == "missing suspension fact" {
+						suspended = ""
+					}
+					fmt.Fprintf(w, `{"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":%q,"type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, owner, tc.selection, suspended)
+				case "/user/installations/23/repositories":
+					userReads++
+					if tc.name == "unknown selection envelope" {
+						fmt.Fprint(w, `{"other":[]}`)
+						return
+					}
+					if tc.name == "partial selection pages" && r.URL.Query().Get("page") == "2" {
+						w.WriteHeader(503)
+						return
+					}
+					if r.URL.Query().Get("page") != "2" {
+						w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?per_page=100&page=2>; rel="next"`, r.Host, r.URL.Path))
+						fmt.Fprint(w, `{"repositories":[{"id":18,"full_name":"o/other"}]}`)
+						return
+					}
+					if tc.name == "selected absent" {
+						fmt.Fprint(w, `{"repositories":[]}`)
+						return
+					}
+					name := "o/r"
+					if tc.name == "wrong repository identity" {
+						name = "o/recreated"
+					}
+					fmt.Fprintf(w, `{"repositories":[{"id":17,"full_name":%q}]}`, name)
+				default:
+					t.Errorf("unexpected request %s", r.URL.String())
+					w.WriteHeader(404)
+				}
+			}))
+			defer s.Close()
+			d := Desired{Repository: "o/r", Requirements: []Requirement{{Rule: "app", Subject: "o/r", Capability: "github-app-access", Desired: "mavergreen-pins-bot"}}}
+			got, err := Observe(context.Background(), ghapi.NewMemo(ghapi.New("fixture", ghapi.Options{BaseURL: s.URL, Sleep: func(time.Duration) {}})), d, Principal{Login: "operator", Host: "github.com", TokenKind: tc.kind}, time.Now())
+			if err != nil || len(got) != 1 || got[0].Status != tc.status {
+				t.Fatalf("%+v %v want%s", got, err, tc.status)
+			}
+			if writes != 0 {
+				t.Fatal("observation mutated installation")
+			}
+			if tc.kind == "oauth" && userReads != 0 {
+				t.Fatal("OAuth credential sent to App-user-token-only endpoint")
+			}
+			if tc.status != Observed {
+				if got[0].Value != "" {
+					t.Fatal("partial metadata crossed capability boundary")
+				}
+				return
+			}
+			if strings.Contains(got[0].Value, "forbidden-credential-field") {
+				t.Fatal("untyped installation fields forwarded")
+			}
+			var facts struct {
+				Schema         string            `json:"schema"`
+				RepositoryID   int64             `json:"repository_id"`
+				InstallationID int64             `json:"installation_id"`
+				AppID          int64             `json:"app_id"`
+				Selected       bool              `json:"selected_repository"`
+				Suspended      bool              `json:"suspended"`
+				Permissions    map[string]string `json:"permissions"`
+			}
+			if err := json.Unmarshal([]byte(got[0].Value), &facts); err != nil {
+				t.Fatal(err)
+			}
+			if facts.Schema != "github-app-access-metadata/v1" || facts.RepositoryID != 17 || facts.InstallationID != 23 || facts.AppID != 42 || facts.Selected != tc.selected || facts.Suspended != (tc.name == "suspended") || facts.Permissions["contents"] != "write" {
+				t.Fatalf("incomplete App metadata %s", got[0].Value)
+			}
+		})
+	}
+}

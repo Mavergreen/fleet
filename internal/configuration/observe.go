@@ -116,8 +116,14 @@ func Observe(ctx context.Context, c ghapi.Client, d Desired, principal Principal
 			} else if repository.ID > 0 && repository.Private != nil && r.Desired == "organization" {
 				o.Status, o.Value, o.Locator = observeSigningSecret(ctx, c, d.Repository, repository.ID, *repository.Private)
 			}
-		case "github-app-access", "github-package-access":
-			// Exact authority/resource adapters remain explicit gaps; no guessed grants.
+		case "github-app-access":
+			if repoErr != nil {
+				o.Status = readStatus(repoErr)
+			} else if repository.ID > 0 {
+				o.Status, o.Value, o.Locator = observeAppAccess(ctx, c, d.Repository, repository.ID, r.Desired, principal.TokenKind)
+			}
+		case "github-package-access":
+			// Package Actions access remains a separate UI-only capability.
 		default:
 			return nil, ErrProtocol
 		}

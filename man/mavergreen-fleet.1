@@ -71,6 +71,13 @@ selects the checkout (the current directory by default).
 requires an exact commit; otherwise the policy resolves the checkout's current HEAD.
 The audit checks the repository's numeric identity and the authenticated account.
 Unavailable policy, unsupported capabilities and unreadable settings remain explicit blocked findings.
+App requirements can inspect the exact organization installation, repository
+selection, suspension and declared permissions through paginated API metadata.
+A known OAuth or PAT credential cannot inspect the App-user-token-only selection
+endpoint; this remains unsupported rather than a missing grant.
+Installation metadata does not prove runtime token or write authority.
+Package access and App repair still require their separate providers.
+
 .Pp
 .Fl -dry-run
 adds a source, policy, resource and account bound proposal to the report.

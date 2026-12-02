@@ -329,6 +329,9 @@ func (c *client) Post(ctx context.Context, path string, body, out any) error {
 var nextRe = regexp.MustCompile(`<([^>]*)>\s*;\s*rel="next"`)
 
 func (c *client) GetPaged(ctx context.Context, path string, each func(json.RawMessage) error) error {
+	return c.getPaged(ctx, path, "", each)
+}
+func (c *client) getPaged(ctx context.Context, path, collection string, each func(json.RawMessage) error) error {
 	u, err := url.Parse(c.url(path))
 	if err != nil {
 		return err
@@ -348,7 +351,7 @@ func (c *client) GetPaged(ctx context.Context, path string, each func(json.RawMe
 		if err != nil {
 			return err
 		}
-		items, err := items(b)
+		items, err := collectionItems(b, collection)
 		if err != nil {
 			return fmt.Errorf("github: decoding %s: %w", path, err)
 		}
