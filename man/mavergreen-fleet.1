@@ -68,7 +68,11 @@ Audit and dry-run send no settings writes and dispatch no probes.
 reobserves and validates the bound plan, applies supported setting operations,
 and verifies each result through fresh readback.
 Every operation is preflighted before any write; an incomplete audit or unsupported repair stops the plan.
-Current API repair adapters cover auto-merge and default workflow permissions.
+Current API repair adapters cover auto-merge, default workflow permissions,
+and adding one repository to an existing selected organization signing secret.
+The signing-secret adapter requires complete selection and shadowing metadata,
+uses the repository's observed numeric ID and preserves other grants.
+Readback verifies eligibility; runtime validity remains a separate obligation.
 A repeated apply does not rewrite a converged setting.
 This command currently requires one explicit repository and its local source checkout.
 .It Cm remediate Op Fl -dry-run

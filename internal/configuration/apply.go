@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -56,7 +57,8 @@ func observationBindings(observations []Observation) (map[string]string, error) 
 
 // prepareRepair interprets finite API data, never product commands or URLs.
 // Unsupported resources are refused for the whole plan before any write.
-func prepareRepair(c ghapi.Client, d Desired, op Operation) (func(context.Context) error, error) {
+func prepareRepair(c ghapi.Client, audit AuditResult, op Operation) (func(context.Context) error, error) {
+	d := audit.Desired
 	if op.Provider != "api" || op.Subject != d.Repository {
 		return nil, ErrUnsupportedRepair
 	}
@@ -81,6 +83,36 @@ func prepareRepair(c ghapi.Client, d Desired, op Operation) (func(context.Contex
 		return func(ctx context.Context) error {
 			return c.Patch(ctx, endpoint, map[string]any{"allow_auto_merge": desired}, nil)
 		}, nil
+	case "grant-secret-repository":
+		if requirement.Capability != "github-secret-eligibility" || op.Desired != "organization" || audit.RepositoryID <= 0 {
+			return nil, ErrProtocol
+		}
+		var observation *Observation
+		for i := range audit.Observations {
+			o := &audit.Observations[i]
+			if o.Rule == op.Rule && o.Subject == op.Subject {
+				observation = o
+				break
+			}
+		}
+		if observation == nil || observation.Status != Observed || observation.Locator != "secret-metadata:"+d.Repository+"/SPARKLE_PRIVATE_KEY" {
+			return nil, ErrUnsupportedRepair
+		}
+		var fields map[string]json.RawMessage
+		var facts struct {
+			Name         string `json:"name"`
+			Visibility   string `json:"visibility"`
+			RepositoryID int64  `json:"repository_id"`
+			Private      *bool  `json:"repository_private"`
+			Selected     *bool  `json:"selected_repository"`
+			Shadow       *bool  `json:"repository_shadow"`
+		}
+		if json.Unmarshal([]byte(observation.Value), &fields) != nil || len(fields) != 6 || json.Unmarshal([]byte(observation.Value), &facts) != nil || facts.Name != "SPARKLE_PRIVATE_KEY" || facts.Visibility != "selected" || facts.RepositoryID != audit.RepositoryID || facts.Private == nil || facts.Selected == nil || facts.Shadow == nil || *facts.Shadow {
+			return nil, ErrUnsupportedRepair
+		}
+		owner := strings.SplitN(d.Repository, "/", 2)[0]
+		endpoint := fmt.Sprintf("/orgs/%s/actions/secrets/SPARKLE_PRIVATE_KEY/repositories/%d", owner, audit.RepositoryID)
+		return func(ctx context.Context) error { return c.Put(ctx, endpoint, nil, nil) }, nil
 	case "set-actions-policy":
 		if requirement.Capability != "github-actions-policy" {
 			return nil, ErrProtocol
@@ -119,7 +151,7 @@ func Apply(ctx context.Context, c ghapi.Client, p Policy, planned Plan, root str
 	}
 	repairs := make([]func(context.Context) error, len(planned.Operations))
 	for i, op := range planned.Operations {
-		repairs[i], err = prepareRepair(c, fresh.Desired, op)
+		repairs[i], err = prepareRepair(c, fresh, op)
 		if err != nil {
 			return out, err
 		}
