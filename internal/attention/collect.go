@@ -17,6 +17,11 @@ import (
 // Retry is supplied by the retry package (wired in internal/cli).
 // Implementations must be safe for concurrent use: Collect calls them from one
 // goroutine per repo.
+// HeadCoverage delegates required-context completeness to the shared policy provider.
+type HeadCoverage interface {
+	HeadCovered(context.Context, string, string, string, string) (bool, error)
+}
+
 type Retry interface {
 	Retryable(ctx context.Context, pr PR) (pattern string, ok bool, err error)
 	InProgress(ctx context.Context, repo string) ([]model.Finding, error)
@@ -150,6 +155,21 @@ func (rc *repoCollector) pulls() {
 			continue
 		}
 		pr.Checks, pr.Settled = cs, settled
+		if pr.Checks.State == "green" && len(rc.policies) > 0 {
+			coverage, ok := rc.policies[0].(HeadCoverage)
+			if len(rc.policies) != 1 || !ok {
+				rc.unread("required checks for "+item(rc.repo, p.Number), errors.New("required-check coverage provider unavailable"))
+				continue
+			}
+			proven, err := coverage.HeadCovered(rc.ctx, rc.org, rc.repo, p.Base.Ref, p.Head.SHA)
+			if err != nil {
+				rc.unreadErr("required checks for "+item(rc.repo, p.Number), err)
+				continue
+			}
+			if !proven {
+				pr.Checks.State = "unproven"
+			}
+		}
 		// The verdict only matters once red is old enough to be stuck.
 		if pr.Checks.State == "red" && !pr.Checks.NeedsApproval && rc.now.Sub(pr.Checks.Since) > stuckAfter {
 			pattern, ok, err := rc.r.Retryable(rc.ctx, pr)

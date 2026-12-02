@@ -68,7 +68,7 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 		if len(args) != 7 || args[1] != "--event" || args[3] != "--ref" || args[5] != "--default-ref" {
 			return RunResult{}, ErrProtocol
 		}
-	case "evaluate":
+	case "evaluate", "check-coverage":
 		if len(args) != 1 {
 			return RunResult{}, ErrProtocol
 		}

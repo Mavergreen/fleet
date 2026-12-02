@@ -36,6 +36,17 @@
 .Sh DESCRIPTION
 .Nm
 reads the Mavergreen GitHub organization's public repositories and reports on them.
+A PR is green only with successful current-head evidence covering its required
+contexts from both legacy branch protection and active rulesets.
+An App-bound requirement must match that App; an unrelated successful check,
+skipped check or empty check set is unproven.
+Unreadable requirements or incomplete result pages produce cannot-read findings.
+The installed Shipyard policy evaluates coverage; Fleet does not parse workflows
+or duplicate that predicate.
+Coverage does not certify the check producer's implementation.
+Currently this inspection supports PRs targeting main; other base branches report
+an unavailable coverage contract.
+
 It needs a token that can read the organization; see
 .Sx ENVIRONMENT .
 .Pp

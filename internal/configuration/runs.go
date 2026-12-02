@@ -21,10 +21,12 @@ type WorkflowQuery interface {
 // through the authenticated provider. Only the credential-free shared reader
 // decides whether a historical run's event/ref still applies.
 type RunPolicy struct {
-	Client  ghapi.Client
-	Scripts string
-	Query   WorkflowQuery
-	repos   sync.Map
+	Client       ghapi.Client
+	Scripts      string
+	Query        WorkflowQuery
+	Coverage     CheckCoverageQuery
+	requirements sync.Map
+	repos        sync.Map
 }
 
 type runSource struct {
