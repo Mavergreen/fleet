@@ -47,9 +47,10 @@ const noticeAfter = 10 * time.Second
 
 // HTTPError is a non-2xx response. Body is truncated and token-scrubbed.
 type HTTPError struct {
-	Status int
-	Path   string
-	Body   string
+	Status   int
+	Path     string
+	Body     string
+	Metadata ResponseMetadata
 }
 
 func (e *HTTPError) Error() string {
@@ -214,13 +215,19 @@ func (c *client) once(ctx context.Context, method, fullURL, display string, body
 		return nil, nil, fmt.Errorf("github: reading %s: %s", display, c.scrub(err.Error())), -1
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if method == http.MethodGet {
+			metadata := c.responseMetadata(resp.Header)
+			if metadata.SSO != "" {
+				return nil, nil, &IncompleteResponseError{Path: c.scrub(display), Metadata: metadata}, -1
+			}
+		}
 		return data, resp.Header, nil, 0
 	}
 	text := string(data)
 	if len(text) > 500 {
 		text = text[:500]
 	}
-	herr := &HTTPError{Status: resp.StatusCode, Path: display, Body: c.scrub(text)}
+	herr := &HTTPError{Status: resp.StatusCode, Path: display, Body: c.scrub(text), Metadata: c.responseMetadata(resp.Header)}
 	if !retryable(resp, text) {
 		return nil, nil, herr, -1
 	}
@@ -277,11 +284,8 @@ func backoff(h http.Header, attempt int) time.Duration {
 func (c *client) url(path string) string { return c.base + path }
 
 func (c *client) Get(ctx context.Context, path string, out any) error {
-	b, _, err := c.do(ctx, http.MethodGet, c.url(path), path, nil)
-	if err != nil {
-		return err
-	}
-	return decode(b, out, path)
+	_, err := c.GetWithMetadata(ctx, path, out)
+	return err
 }
 
 func decode(b []byte, out any, path string) error {

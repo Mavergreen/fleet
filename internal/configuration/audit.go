@@ -10,6 +10,7 @@ import (
 )
 
 type AuditResult struct {
+	Diagnostics  []AccessDiagnostic
 	Desired      Desired
 	Observations []Observation
 	Evaluation   Evaluation
@@ -19,10 +20,13 @@ type AuditResult struct {
 
 // Audit owns one metadata cache. Call it anew with the raw client when preparing
 // an apply; no observation from an earlier audit is reused as fresh authority.
-func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revision string, now time.Time) (AuditResult, error) {
+func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revision string, now time.Time) (result AuditResult, err error) {
 	if c == nil || !validRepository(repository) {
 		return AuditResult{}, ErrProtocol
 	}
+	recorder := newDiagnosticClient(c)
+	c = recorder
+	defer func() { result.Diagnostics = recorder.snapshot() }()
 	desired, err := p.Export(ctx, root, repository, revision)
 	if err != nil {
 		return AuditResult{}, err

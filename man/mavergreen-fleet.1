@@ -222,6 +222,14 @@ it is when the oldest failure in the current streak finished.
 .Li principal
 identifies the observed account without credential values.
 Its credential type remains unknown unless independently established.
+The
+.Va credential_diagnostics
+array records allowlisted response hints: advertised OAuth scopes, accepted scopes or
+permissions, and SSO status when GitHub supplies them.
+These hints do not establish effective operation authority or token expiration.
+Tokens, cookies, response bodies and SSO consent URLs are excluded.
+An SSO partial-results response cannot establish a complete collection or missing configuration.
+
 .Li source_revision
 and
 .Li source_digest

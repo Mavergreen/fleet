@@ -67,6 +67,7 @@ func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
 							t.Errorf("audit wrote %s", r.Method)
 						}
 						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-OAuth-Scopes", "repo, read:org")
 						switch r.URL.Path {
 						case "/user":
 							fmt.Fprint(w, `{"id":7,"login":"operator"}`)
@@ -106,10 +107,11 @@ func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
 					var report struct {
 						Schema, Command string
 						Complete        bool
-						PolicyVersion   string                   `json:"policy_version"`
-						Principal       *configuration.Principal `json:"principal"`
-						SourceRevision  string                   `json:"source_revision"`
-						SourceDigest    string                   `json:"source_digest"`
+						PolicyVersion   string                           `json:"policy_version"`
+						Principal       *configuration.Principal         `json:"principal"`
+						SourceRevision  string                           `json:"source_revision"`
+						SourceDigest    string                           `json:"source_digest"`
+						Diagnostics     []configuration.AccessDiagnostic `json:"credential_diagnostics"`
 						Capabilities    []struct {
 							Capability string                          `json:"capability"`
 							Status     configuration.ObservationStatus `json:"status"`
@@ -128,6 +130,9 @@ func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
 					}
 					if report.Principal == nil || report.Principal.ID != 7 || report.Principal.Login != "operator" || report.Principal.TokenKind != "unknown" || report.SourceRevision != revision || report.SourceDigest != source || len(report.Capabilities) != 1 || report.Capabilities[0].Capability != "github-automerge" || report.Capabilities[0].Status != configuration.Observed || report.Capabilities[0].Principal != "github.com/operator" {
 						t.Fatalf("audit did not identify account/source and actual credential reads: %+v", report)
+					}
+					if len(report.Diagnostics) != 2 || !report.Diagnostics[0].Hints.OAuthScopesKnown || report.Diagnostics[0].Path != "/user" || report.Diagnostics[1].Path != "/repos/Mavergreen/demo" {
+						t.Fatalf("credential response evidence was lost: %+v", report.Diagnostics)
 					}
 					if strings.Contains(out.String(), "fixture-token") {
 						t.Fatal("audit printed credential material")

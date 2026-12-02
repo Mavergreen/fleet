@@ -26,24 +26,29 @@ type capabilityObservation struct {
 }
 
 type configureReport struct {
-	Principal      *configuration.Principal  `json:"principal,omitempty"`
-	SourceRevision string                    `json:"source_revision,omitempty"`
-	SourceDigest   string                    `json:"source_digest,omitempty"`
-	Capabilities   []capabilityObservation   `json:"capabilities"`
-	Complete       bool                      `json:"complete"`
-	PolicyVersion  string                    `json:"policy_version"`
-	ObservedAt     string                    `json:"observed_at"`
-	Checked        render.Checked            `json:"checked"`
-	Verdicts       []configuration.Verdict   `json:"verdicts"`
-	Operations     []configuration.Operation `json:"operations"`
-	Pending        []configuration.Operation `json:"pending_interaction"`
-	Results        []configuration.Result    `json:"results"`
-	Plan           *configuration.Plan       `json:"plan,omitempty"`
+	Diagnostics    []configuration.AccessDiagnostic `json:"credential_diagnostics"`
+	Principal      *configuration.Principal         `json:"principal,omitempty"`
+	SourceRevision string                           `json:"source_revision,omitempty"`
+	SourceDigest   string                           `json:"source_digest,omitempty"`
+	Capabilities   []capabilityObservation          `json:"capabilities"`
+	Complete       bool                             `json:"complete"`
+	PolicyVersion  string                           `json:"policy_version"`
+	ObservedAt     string                           `json:"observed_at"`
+	Checked        render.Checked                   `json:"checked"`
+	Verdicts       []configuration.Verdict          `json:"verdicts"`
+	Operations     []configuration.Operation        `json:"operations"`
+	Pending        []configuration.Operation        `json:"pending_interaction"`
+	Results        []configuration.Result           `json:"results"`
+	Plan           *configuration.Plan              `json:"plan,omitempty"`
 }
 
 // Expose the observed account and access results without credential values.
 // An observed API read remains separate from the policy verdict and runtime proof.
 func (r *configureReport) accountAndAccess(a configuration.AuditResult) {
+	r.Diagnostics = a.Diagnostics
+	if r.Diagnostics == nil {
+		r.Diagnostics = []configuration.AccessDiagnostic{}
+	}
 	principal := a.Principal
 	r.Principal = &principal
 	r.SourceRevision = a.Desired.Revision
@@ -72,7 +77,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return 2
 	}
 	now := e.Now()
-	report := configureReport{Capabilities: []capabilityObservation{}, ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
+	report := configureReport{Diagnostics: []configuration.AccessDiagnostic{}, Capabilities: []capabilityObservation{}, ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
 	finish := func(code int) int {
 		if asJSON {
 			if err := render.JSON(e.Stdout, "configure", report, now); err != nil {
@@ -86,6 +91,28 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			}
 			if report.SourceRevision != "" {
 				fmt.Fprintf(&text, "source: %s\n", report.SourceRevision)
+			}
+			for _, diagnostic := range report.Diagnostics {
+				if diagnostic.HTTPStatus == 0 && diagnostic.Hints.SSO == "" {
+					continue
+				}
+				fmt.Fprintf(&text, "credential response: %s", diagnostic.Path)
+				if diagnostic.HTTPStatus != 0 {
+					fmt.Fprintf(&text, " HTTP=%d", diagnostic.HTTPStatus)
+				}
+				if diagnostic.Hints.OAuthScopesKnown {
+					fmt.Fprintf(&text, "; advertised OAuth scopes=%s", strings.Join(diagnostic.Hints.OAuthScopes, ","))
+				}
+				if diagnostic.Hints.AcceptedOAuthScopesKnown {
+					fmt.Fprintf(&text, "; accepted OAuth scopes=%s", strings.Join(diagnostic.Hints.AcceptedOAuthScopes, ","))
+				}
+				if diagnostic.Hints.AcceptedPermissions != "" {
+					fmt.Fprintf(&text, "; accepted permissions=%s", diagnostic.Hints.AcceptedPermissions)
+				}
+				if diagnostic.Hints.SSO != "" {
+					fmt.Fprintf(&text, "; SSO=%s", diagnostic.Hints.SSO)
+				}
+				text.WriteByte('\n')
 			}
 			for _, v := range report.Verdicts {
 				fmt.Fprintf(&text, "%s %s: %s (%s)\n", v.Subject, v.Rule, v.Status, v.Remedy)
@@ -134,6 +161,9 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return blocked(err)
 	}
 	audit, err := configuration.Audit(ctx, client, configuration.Policy{Runner: runner}, absolute, *repository, *revision, now)
+	if audit.Diagnostics != nil {
+		report.Diagnostics = audit.Diagnostics
+	}
 	if err != nil {
 		return blocked(err)
 	}
