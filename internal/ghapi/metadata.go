@@ -93,6 +93,9 @@ func (c *client) responseMetadata(h http.Header) ResponseMetadata {
 			metadata.AcceptedPermissions = raw
 		}
 	}
+	if _, present := h[http.CanonicalHeaderKey("X-GitHub-SSO")]; present {
+		metadata.SSO = "unrecognized"
+	}
 	if raw, ok := c.safeHeader(h, "X-GitHub-SSO"); ok {
 		status := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
 		if status == "required" || status == "partial-results" {

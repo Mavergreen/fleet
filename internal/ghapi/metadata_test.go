@@ -68,7 +68,6 @@ func TestMetadataMalformedHintsRemainUnknown(t *testing.T) {
 				w.Header().Set("X-OAuth-Scopes", scopes)
 			}
 			w.Header().Set("X-Accepted-GitHub-Permissions", "secrets=credential-do-not-report")
-			w.Header().Set("X-GitHub-SSO", "unrecognized; url=private-consent")
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		c := New("credential-do-not-report", Options{BaseURL: server.URL})
@@ -91,5 +90,18 @@ func TestMetadataPartialSSOCannotBecomeCompleteEmptyCollection(t *testing.T) {
 	err := GetPagedCollection(context.Background(), client, "/orgs/o/actions/secrets", "secrets", func(json.RawMessage) error { calls++; return nil })
 	if err == nil || calls != 0 {
 		t.Fatalf("partial SSO visibility became complete collection: calls=%d err=%v", calls, err)
+	}
+}
+
+func TestMetadataUnknownSSOVisibilityCannotEstablishAbsence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-GitHub-SSO", "new-visibility-state; url=https://github.com/orgs/o/sso?authorization_request=private-consent")
+		_, _ = w.Write([]byte(`{"secrets":[]}`))
+	}))
+	defer server.Close()
+	c := New("credential-do-not-report", Options{BaseURL: server.URL})
+	err := GetPagedCollection(context.Background(), c, "/orgs/o/actions/secrets", "secrets", func(json.RawMessage) error { return nil })
+	if err == nil {
+		t.Fatal("unrecognized visibility metadata became complete empty collection")
 	}
 }
