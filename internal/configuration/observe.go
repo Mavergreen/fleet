@@ -103,6 +103,11 @@ func Observe(ctx context.Context, c ghapi.Client, d Desired, principal Principal
 			}
 		case "github-required-checks":
 			o.Locator = base + "/branches/main/protection/required_status_checks"
+			if repoErr != nil {
+				o.Status = readStatus(repoErr)
+			} else if repository.ID > 0 {
+				o.Status, o.Value, o.Locator = observeRequiredChecks(ctx, c, d.Repository, repository.ID)
+			}
 		case "github-secret-runtime":
 			o.Locator = "unavailable:workflow-runtime-proof:" + d.Repository
 		case "github-secret-eligibility":
