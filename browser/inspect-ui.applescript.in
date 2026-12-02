@@ -1,0 +1,32 @@
+on run argv
+  set targetURL to item 1 of argv
+  set javascriptFile to item 2 of argv
+  set javascriptText to read (POSIX file javascriptFile) as «class utf8»
+  if not (application "__BROWSER_APP__" is running) then
+    return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"browser-not-running\",\"controls\":[]}"
+  end if
+  tell application "__BROWSER_APP__"
+    if (count of windows) is 0 then
+      return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"browser-window-required\",\"controls\":[]}"
+    end if
+    set previousIndex to active tab index of front window
+    set inspectionTab to make new tab at end of tabs of front window with properties {URL:targetURL}
+    set active tab index of front window to previousIndex
+    repeat 90 times
+      if not loading of inspectionTab then
+        set actualURL to URL of inspectionTab
+        if actualURL starts with targetURL then
+          try
+            return execute inspectionTab javascript javascriptText
+          on error
+            return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"browser-automation-denied\",\"controls\":[]}"
+          end try
+        else
+          return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"authentication-or-navigation-required\",\"controls\":[]}"
+        end if
+      end if
+      delay 1
+    end repeat
+    return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"page-loading\",\"controls\":[]}"
+  end tell
+end run
