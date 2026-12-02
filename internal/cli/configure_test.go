@@ -16,7 +16,18 @@ import (
 	"github.com/Mavergreen/fleet/internal/ghapi"
 )
 
+// Prevent an installed gh login from masking missing fixture credentials.
+func configureNoRealGH(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
+	configureNoRealGH(t)
 	for _, blocked := range []bool{false, true} {
 		t.Run(fmt.Sprint(blocked), func(t *testing.T) {
 			for _, dry := range []bool{false, true} {
@@ -68,7 +79,12 @@ func TestConfigureAuditAndPlanNeverWrite(t *testing.T) {
 					}))
 					defer server.Close()
 					old := newClient
-					newClient = func(string, io.Writer) ghapi.Client { return ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}) }
+					newClient = func(token string, _ io.Writer) ghapi.Client {
+						if token != "fixture-token" {
+							t.Error("audit did not use fixture environment credential")
+						}
+						return ghapi.New("fixture", ghapi.Options{BaseURL: server.URL})
+					}
 					defer func() { newClient = old }()
 					e, out, errb := testEnv()
 					e.Getenv = func(k string) string {
@@ -128,6 +144,7 @@ func TestScopedConfigureRejectsUsageBeforeCredentials(t *testing.T) {
 }
 
 func TestConfigureApplyVerifiesAndRepeatsWithoutAnotherWrite(t *testing.T) {
+	configureNoRealGH(t)
 	for _, ignore := range []bool{false, true} {
 		t.Run(fmt.Sprint(ignore), func(t *testing.T) {
 			base := t.TempDir()
@@ -194,7 +211,12 @@ esac
 			}))
 			defer server.Close()
 			old := newClient
-			newClient = func(string, io.Writer) ghapi.Client { return ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}) }
+			newClient = func(token string, _ io.Writer) ghapi.Client {
+				if token != "fixture" {
+					t.Error("apply did not use fixture environment credential")
+				}
+				return ghapi.New("fixture", ghapi.Options{BaseURL: server.URL})
+			}
 			defer func() { newClient = old }()
 			e, out, errb := testEnv()
 			e.Getenv = func(k string) string {

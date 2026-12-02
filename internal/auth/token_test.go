@@ -40,3 +40,36 @@ func TestTokenErrorNamesBothSources(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestTokenUsesGITHUBTOKENWithoutGHOrCredentialStore(t *testing.T) {
+	run := func(string, ...string) ([]byte, error) {
+		t.Fatal("environment token fell through to credential lookup")
+		return nil, nil
+	}
+	for _, primary := range []string{"", "  "} {
+		token, err := Token(func(k string) string {
+			if k == "GH_TOKEN" {
+				return primary
+			}
+			if k == "GITHUB_TOKEN" {
+				return " ci-fixture-token\n"
+			}
+			return ""
+		}, run)
+		if err != nil || token != "ci-fixture-token" {
+			t.Fatalf("standard CI token unavailable: %v", err)
+		}
+	}
+	token, err := Token(func(k string) string {
+		if k == "GH_TOKEN" {
+			return "primary-fixture"
+		}
+		if k == "GITHUB_TOKEN" {
+			return "secondary-fixture"
+		}
+		return ""
+	}, run)
+	if err != nil || token != "primary-fixture" {
+		t.Fatal("GH_TOKEN lost precedence")
+	}
+}
