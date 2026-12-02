@@ -20,7 +20,7 @@ type AuditResult struct {
 // Audit owns one metadata cache. Call it anew with the raw client when preparing
 // an apply; no observation from an earlier audit is reused as fresh authority.
 func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revision string, now time.Time) (AuditResult, error) {
-	if c == nil || !repositoryName.MatchString(repository) {
+	if c == nil || !validRepository(repository) {
 		return AuditResult{}, ErrProtocol
 	}
 	desired, err := p.Export(ctx, root, repository, revision)

@@ -46,7 +46,7 @@ func NewRunPolicy(c ghapi.Client, scripts string) *RunPolicy {
 func (p *RunPolicy) Applicable(ctx context.Context, org, repo, path, event, branch string) (bool, error) {
 	repository := org + "/" + repo
 	name := strings.TrimPrefix(path, ".github/workflows/")
-	if p == nil || p.Client == nil || !repositoryName.MatchString(repository) || name == path || name == "" || strings.ContainsAny(name, "/\\\x00\r\n") || (!strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml")) || event == "" || branch == "" {
+	if p == nil || p.Client == nil || !validRepository(repository) || name == path || name == "" || strings.ContainsAny(name, "/\\\x00\r\n") || (!strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml")) || event == "" || branch == "" {
 		return false, ErrProtocol
 	}
 	v, _ := p.repos.LoadOrStore(repository, &runSource{})

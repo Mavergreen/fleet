@@ -90,3 +90,30 @@ func TestObserveDoesNotInterpretMissingFieldsAsFalse(t *testing.T) {
 		t.Fatalf("missing field passed: %+v %v", got, err)
 	}
 }
+
+func TestObserveAcceptsOrgProfileAndRejectsPathSegments(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/repos/Mavergreen/.github" {
+			t.Errorf("wrong repository path %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"id":123,"allow_auto_merge":false}`)
+	}))
+	defer server.Close()
+	client := ghapi.New("fixture", ghapi.Options{BaseURL: server.URL})
+	for _, repo := range []string{"Mavergreen/.github", "Mavergreen/.", "Mavergreen/.."} {
+		d := Desired{Repository: repo, Requirements: []Requirement{{Rule: "a", Subject: repo, Capability: "github-automerge"}}}
+		observations, err := Observe(context.Background(), client, d, Principal{Login: "operator", Host: "github.com"}, time.Now())
+		if repo == "Mavergreen/.github" {
+			if err != nil || len(observations) != 1 || observations[0].Status != Observed {
+				t.Fatalf("org profile rejected: %+v %v", observations, err)
+			}
+		} else if err == nil {
+			t.Fatal("path segment accepted as repository")
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("invalid repository caused API reads: %d", calls)
+	}
+}

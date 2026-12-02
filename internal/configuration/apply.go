@@ -103,7 +103,7 @@ func prepareRepair(c ghapi.Client, d Desired, op Operation) (func(context.Contex
 // reason to submit the same operation again; readback decides the desired state.
 func Apply(ctx context.Context, c ghapi.Client, p Policy, planned Plan, root string, now func() time.Time) (ApplyResult, error) {
 	out := ApplyResult{Results: []Result{}}
-	if now == nil || !repositoryName.MatchString(planned.Repository) {
+	if now == nil || !validRepository(planned.Repository) {
 		return out, ErrProtocol
 	}
 	fresh, err := Audit(ctx, c, p, root, planned.Repository, "HEAD", now())

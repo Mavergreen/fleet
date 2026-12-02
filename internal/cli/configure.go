@@ -45,7 +45,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		if asJSON {
 			if err := render.JSON(e.Stdout, "configure", report, now); err != nil {
 				fmt.Fprintln(e.Stderr, err)
-				return 2
+				return 1
 			}
 		} else {
 			var text strings.Builder

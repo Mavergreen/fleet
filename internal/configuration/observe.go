@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Mavergreen/fleet/internal/ghapi"
@@ -19,7 +20,15 @@ type Principal struct {
 	TokenKind string `json:"token_kind"`
 }
 
-var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
+var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-][A-Za-z0-9_.-]*$`)
+
+func validRepository(name string) bool {
+	if !repositoryName.MatchString(name) {
+		return false
+	}
+	repository := strings.SplitN(name, "/", 2)[1]
+	return repository != "." && repository != ".."
+}
 
 func readStatus(err error) ObservationStatus {
 	var response *ghapi.HTTPError
@@ -39,7 +48,7 @@ func readStatus(err error) ObservationStatus {
 // repositories and assumes that list contains every expected private repository.
 // Provider failures are typed observations, not a successful empty audit.
 func Observe(ctx context.Context, c ghapi.Client, d Desired, principal Principal, now time.Time) ([]Observation, error) {
-	if c == nil || !repositoryName.MatchString(d.Repository) || principal.Login == "" || principal.Host == "" || now.IsZero() {
+	if c == nil || !validRepository(d.Repository) || principal.Login == "" || principal.Host == "" || now.IsZero() {
 		return nil, ErrProtocol
 	}
 	base := "/repos/" + d.Repository
