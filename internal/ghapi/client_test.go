@@ -437,3 +437,30 @@ func TestPostRetriedOn429(t *testing.T) {
 		}
 	}
 }
+
+func TestPutSendsJSONAndAcceptsEmptySuccess(t *testing.T) {
+	calls := 0
+	c := newTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "PUT" || r.URL.Path != "/repos/o/r/actions/permissions/workflow" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		var v struct {
+			Permissions string `json:"default_workflow_permissions"`
+			Approve     bool   `json:"can_approve_pull_request_reviews"`
+		}
+		if json.NewDecoder(r.Body).Decode(&v) != nil || v.Permissions != "read" || v.Approve {
+			t.Fatal("wrong request body")
+		}
+		if r.Header.Get("Authorization") != "Bearer sekrit-token" {
+			t.Fatal("auth not preserved")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), &sleeps{})
+	if err := c.Put(context.Background(), "/repos/o/r/actions/permissions/workflow", map[string]any{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("unexpected submissions: %d", calls)
+	}
+}

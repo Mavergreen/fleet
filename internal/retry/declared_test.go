@@ -206,3 +206,5 @@ func TestMissingScriptsIsAnErrorOnlyWhenNeeded(t *testing.T) {
 		t.Fatalf("want a not-found error, got %v", err)
 	}
 }
+
+func (_ *declFake) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

@@ -93,3 +93,7 @@ func (m *Memo) Post(ctx context.Context, path string, body, out any) error {
 
 // Remaining forwards to the wrapped client.
 func (m *Memo) Remaining() int { return Remaining(m.c) }
+
+func (m *Memo) Put(ctx context.Context, path string, body, out any) error {
+	return m.c.Put(ctx, path, body, out)
+}

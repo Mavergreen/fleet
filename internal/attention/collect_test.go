@@ -515,3 +515,5 @@ func TestRedWorkflowAnnotationBlankFirstLine(t *testing.T) {
 		t.Fatalf("fix %q", f.Fix)
 	}
 }
+
+func (_ *fake) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

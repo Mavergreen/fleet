@@ -168,3 +168,5 @@ func TestTimingRefusesToExhaustQuota(t *testing.T) {
 		}
 	}
 }
+
+func (_ unreadableJobs) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

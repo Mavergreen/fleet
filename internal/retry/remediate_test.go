@@ -1118,3 +1118,5 @@ func TestCannotReadReportsCarryTheError(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+func (_ *remFake) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

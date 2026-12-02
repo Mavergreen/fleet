@@ -333,3 +333,5 @@ func TestFetchAsksBudgetBeforeJobs(t *testing.T) {
 		t.Fatalf("err %v jobs %d jobCalls %d", err, len(jobs), f.jobCalls())
 	}
 }
+
+func (_ *fake) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

@@ -165,3 +165,5 @@ func TestRemediateNothingNamesWhatWasChecked(t *testing.T) {
 		t.Fatalf("code %d %q", code, out)
 	}
 }
+
+func (_ readOnly) Put(context.Context, string, any, any) error { panic("unexpected PUT") }

@@ -26,6 +26,7 @@ type Client interface {
 	Get(ctx context.Context, path string, out any) error
 	GetPaged(ctx context.Context, path string, each func(json.RawMessage) error) error
 	GetRaw(ctx context.Context, path string) ([]byte, error)
+	Put(ctx context.Context, path string, body, out any) error
 	Patch(ctx context.Context, path string, body, out any) error
 	Post(ctx context.Context, path string, body, out any) error
 }
@@ -311,6 +312,10 @@ func (c *client) send(ctx context.Context, method, path string, body, out any) e
 		return err
 	}
 	return decode(b, out, path)
+}
+
+func (c *client) Put(ctx context.Context, path string, body, out any) error {
+	return c.send(ctx, http.MethodPut, path, body, out)
 }
 
 func (c *client) Patch(ctx context.Context, path string, body, out any) error {

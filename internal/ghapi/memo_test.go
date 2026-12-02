@@ -107,11 +107,12 @@ func TestMemoPassesWritesAndLogsThrough(t *testing.T) {
 	m := NewMemo(under)
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
+		m.Put(ctx, "/w", nil, nil)
 		m.Post(ctx, "/w", nil, nil)
 		m.Patch(ctx, "/w", nil, nil)
 		m.GetRaw(ctx, "/log")
 	}
-	for _, k := range []string{"POST /w", "PATCH /w", "RAW /log"} {
+	for _, k := range []string{"PUT /w", "POST /w", "PATCH /w", "RAW /log"} {
 		if n := under.n(k); n != 2 {
 			t.Errorf("%s: %d calls, want 2", k, n)
 		}
@@ -120,3 +121,5 @@ func TestMemoPassesWritesAndLogsThrough(t *testing.T) {
 		t.Error("Remaining not forwarded")
 	}
 }
+
+func (c *counting) Put(_ context.Context, p string, _, _ any) error { return c.hit("PUT " + p) }

@@ -101,3 +101,5 @@ func TestTimingWidthOnTTY(t *testing.T) {
 		}
 	}
 }
+
+func (_ oneRun) Put(context.Context, string, any, any) error { panic("unexpected PUT") }
