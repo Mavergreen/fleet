@@ -63,6 +63,20 @@ func TestShipyardPolicyIntegration(t *testing.T) {
 	if e.Complete || len(e.Verdicts) != 4 || len(e.Operations) != 1 || e.Operations[0].Name != "set-repository-automerge" {
 		t.Fatalf("unsafe or incomplete evaluation: %+v", e)
 	}
+	plan, err := BuildPlan(d, obs, e, 123, "operator", 7)
+	if err != nil {
+		t.Fatalf("native intent binding: %v", err)
+	}
+	obs[0].SampledAt = "2026-12-02T00:00:01Z"
+	later, err := policy.Evaluate(context.Background(), d, obs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := BuildPlan(d, obs, later, 123, "operator", 7)
+	if err != nil || RevalidatePlan(plan, fresh) != nil {
+		t.Fatalf("native fresh state binding: %+v %v", fresh, err)
+	}
+
 	obs[0].Status = UnsupportedToken
 	e, err = policy.Evaluate(context.Background(), d, obs)
 	if err != nil {

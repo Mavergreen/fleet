@@ -81,6 +81,9 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 		if err != nil || physical != r.root {
 			return RunResult{}, ErrProtocol
 		}
+		// Preserve the validated physical root when the child changes cwd.
+		args = append([]string{}, args...)
+		args[2] = r.root
 	case "workflow-applicable":
 		if len(args) != 7 || args[1] != "--event" || args[3] != "--ref" || args[5] != "--default-ref" {
 			return RunResult{}, ErrProtocol

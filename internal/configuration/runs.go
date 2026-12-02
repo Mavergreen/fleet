@@ -73,15 +73,9 @@ func (p *RunPolicy) Applicable(ctx context.Context, org, repo, path, event, bran
 		if source.err != nil {
 			return
 		}
-		if len(commit.SHA) != 40 {
+		if !commitRevision(commit.SHA) {
 			source.err = ErrProtocol
 			return
-		}
-		for _, c := range commit.SHA {
-			if !strings.ContainsRune("0123456789abcdef", c) {
-				source.err = ErrProtocol
-				return
-			}
 		}
 		source.revision = commit.SHA
 	})

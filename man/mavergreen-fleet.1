@@ -1,4 +1,4 @@
-.Dd November 20, 2026
+.Dd December 2, 2026
 .Dt MAVERGREEN-FLEET 1
 .Os Mavergreen
 .Sh NAME
@@ -9,6 +9,13 @@
 .Op Fl -help
 .Nm
 .Cm attention
+.Op Fl -json
+.Nm
+.Cm configure
+.Fl -repo Ar owner/repo
+.Op Fl -root Ar dir
+.Op Fl -revision Ar sha
+.Op Fl -dry-run | Fl -apply
 .Op Fl -json
 .Nm
 .Cm remediate
@@ -45,6 +52,25 @@ Each finding ends with what to do about it.
 A red workflow says how many runs in a row have failed and since when,
 and names the failing job and step, with the step's error when GitHub recorded one.
 An empty list still says what was checked.
+.It Cm configure Fl -repo Ar owner/repo
+Audits the exact repository against trusted installed Shipyard policy and a local source checkout.
+.Fl -root
+selects the checkout (the current directory by default).
+.Fl -revision
+requires an exact commit; otherwise the policy resolves the checkout's current HEAD.
+The audit checks the repository's numeric identity and the authenticated account.
+Unavailable policy, unsupported capabilities and unreadable settings remain explicit blocked findings.
+.Pp
+.Fl -dry-run
+adds a source, policy, resource and account bound proposal to the report.
+Audit and dry-run send no settings writes and dispatch no probes.
+.Fl -apply
+reobserves and validates the bound plan, applies supported setting operations,
+and verifies each result through fresh readback.
+Every operation is preflighted before any write; an incomplete audit or unsupported repair stops the plan.
+Current API repair adapters cover auto-merge and default workflow permissions.
+A repeated apply does not rewrite a converged setting.
+This command currently requires one explicit repository and its local source checkout.
 .It Cm remediate Op Fl -dry-run
 Retries failures that match a known transient pattern, at most twice each.
 For a Renovate pull request it ticks the rebase/retry checkbox, so Renovate rebuilds the branch.
@@ -126,6 +152,7 @@ Every object starts with:
 .Ql \(dqfleet/v1\(dq .
 .It Li command
 .Ql attention ,
+.Ql configure ,
 .Ql remediate ,
 .Ql timing
 or
@@ -169,6 +196,26 @@ is RFC 3339; for
 .Ql red-workflow
 it is when the oldest failure in the current streak finished.
 .El
+.Ss configure
+.Li complete
+is true only when every desired requirement has a verified verdict.
+.Li policy_version
+binds the trusted policy implementation;
+.Li observed_at
+records the audit time.
+.Li checked ,
+.Li verdicts ,
+.Li operations
+and
+.Li pending_interaction
+are always present; empty collections are arrays.
+.Fl -dry-run
+also includes a
+.Li plan
+bound to source, desired state, observations, numeric repository and account IDs.
+.Li results
+records confirmed submissions separately from readback-verified desired state.
+A lost response can leave submission unconfirmed while readback verifies the desired state.
 .Ss remediate
 .Bl -tag -width actions
 .It Li actions
@@ -258,9 +305,9 @@ The token, when set; otherwise what
 .Ql gh auth token
 prints.
 .It Ev SHIPYARD_SCRIPTS
-Where shipyard's scripts are, for
+Where trusted Shipyard scripts are, for configuration policy, current workflow applicability,
 .Cm graph
-and for repos' declared deviations.
+and repos' declared deviations.
 Default:
 .Pa /usr/local/mavergreen/shipyard/share/cmake/MavericksShipyard/scripts .
 .It Ev COLUMNS
@@ -269,7 +316,9 @@ The width to cut text to, on a terminal.
 .Sh EXIT STATUS
 .Bl -tag -width Ds
 .It 0
-It printed its report.
+.Cm configure :
+a complete audit with no applicable violation.
+Other commands printed their report.
 Something it could not read does not change this; a script must check
 .Cm attention Ns 's
 .Ql cannot-read
@@ -284,7 +333,10 @@ or
 .Cm graph Ns 's
 .Li incomplete .
 .It 1
-An error.
+.Cm configure :
+drift, incomplete credential inspection, an unavailable policy/source,
+or a repair that was denied or could not be verified.
+Other commands: an error.
 Any command: no token; the organization's repos or the token's user could not be read; output could not be written.
 .Cm remediate :
 the token cannot write to a repo it would retry in, a write failed, or a read it needed just before writing failed (something unread while planning is a report, exit 0).

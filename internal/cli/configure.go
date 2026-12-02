@@ -1,0 +1,151 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/Mavergreen/fleet/internal/configuration"
+	"github.com/Mavergreen/fleet/internal/render"
+)
+
+const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply]"
+
+type configureReport struct {
+	Complete      bool                      `json:"complete"`
+	PolicyVersion string                    `json:"policy_version"`
+	ObservedAt    string                    `json:"observed_at"`
+	Checked       render.Checked            `json:"checked"`
+	Verdicts      []configuration.Verdict   `json:"verdicts"`
+	Operations    []configuration.Operation `json:"operations"`
+	Pending       []configuration.Operation `json:"pending_interaction"`
+	Results       []configuration.Result    `json:"results"`
+	Plan          *configuration.Plan       `json:"plan,omitempty"`
+}
+
+func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
+	flags := flag.NewFlagSet("configure", flag.ContinueOnError)
+	flags.SetOutput(e.Stderr)
+	repository := flags.String("repo", "", "exact repository")
+	root := flags.String("root", ".", "local source checkout")
+	revision := flags.String("revision", "HEAD", "expected source revision")
+	dry := flags.Bool("dry-run", false, "print a bound repair plan without applying it")
+	apply := flags.Bool("apply", false, "apply the scoped plan after fresh preflight and verify readback")
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *repository == "" || (*dry && *apply) {
+		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, configureUsage)
+		return 2
+	}
+	now := e.Now()
+	report := configureReport{ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
+	finish := func(code int) int {
+		if asJSON {
+			if err := render.JSON(e.Stdout, "configure", report, now); err != nil {
+				fmt.Fprintln(e.Stderr, err)
+				return 2
+			}
+		} else {
+			var text strings.Builder
+			for _, v := range report.Verdicts {
+				fmt.Fprintf(&text, "%s %s: %s (%s)\n", v.Subject, v.Rule, v.Status, v.Remedy)
+			}
+			fmt.Fprintf(&text, "configuration audit: complete=%t; %d repositories; %d proposed operations\n", report.Complete, report.Checked.Repos, len(report.Operations))
+			for _, op := range report.Operations {
+				fmt.Fprintf(&text, "proposal %s %s: %s = %s\n", op.Provider, op.Name, op.Subject, op.Desired)
+			}
+			if report.Plan != nil {
+				fmt.Fprintf(&text, "plan: repo-id=%d principal-id=%d source=%s\n", report.Plan.RepositoryID, report.Plan.PrincipalID, report.Plan.Revision)
+			}
+			for _, r := range report.Results {
+				fmt.Fprintf(&text, "result %s: submitted=%t verified=%t; %s\n", r.Operation.Name, r.Submitted, r.Verified, r.Detail)
+			}
+			if _, err := io.WriteString(e.Stdout, text.String()); err != nil {
+				fmt.Fprintln(e.Stderr, err)
+				return 1
+			}
+		}
+		return code
+	}
+	blocked := func(err error) int {
+		report.Complete = false
+		report.Operations = []configuration.Operation{}
+		report.Pending = []configuration.Operation{}
+		if len(report.Results) == 0 {
+			report.Plan = nil
+		}
+		report.Verdicts = append(report.Verdicts, configuration.Verdict{Rule: "configuration-audit", Status: "blocked", Subject: *repository, Observed: "cannot verify", Remedy: err.Error()})
+		code := 1
+		if errors.Is(err, configuration.ErrProtocol) {
+			code = 2
+		}
+		return finish(code)
+	}
+	absolute, err := filepath.Abs(*root)
+	if err != nil {
+		return blocked(configuration.ErrProtocol)
+	}
+	runner, err := configuration.NewExecRunner(filepath.Join(scripts(e), "policy", "remote.sh"), absolute)
+	if err != nil {
+		return blocked(err)
+	}
+	client, err := connect(e)
+	if err != nil {
+		return blocked(err)
+	}
+	audit, err := configuration.Audit(ctx, client, configuration.Policy{Runner: runner}, absolute, *repository, *revision, now)
+	if err != nil {
+		return blocked(err)
+	}
+	report.Complete = audit.Evaluation.Complete
+	report.PolicyVersion = audit.Desired.PolicyVersion
+	report.Checked.Repos = 1
+	report.Verdicts = audit.Evaluation.Verdicts
+	report.Operations = audit.Evaluation.Operations
+	for _, op := range report.Operations {
+		if op.Provider == "interaction" {
+			report.Pending = append(report.Pending, op)
+		}
+	}
+	if *dry || *apply {
+		plan, err := audit.Plan()
+		if err != nil {
+			return blocked(err)
+		}
+		report.Plan = &plan
+	}
+	if *apply {
+		applied, err := configuration.Apply(ctx, client, configuration.Policy{Runner: runner}, *report.Plan, absolute, e.Now)
+		report.Results = applied.Results
+		if err != nil {
+			return blocked(err)
+		}
+		if applied.Audit == nil {
+			return blocked(configuration.ErrProtocol)
+		}
+		audit = *applied.Audit
+		report.Complete = audit.Evaluation.Complete
+		report.PolicyVersion = audit.Desired.PolicyVersion
+		report.Verdicts = audit.Evaluation.Verdicts
+		report.Operations = audit.Evaluation.Operations
+		report.Pending = []configuration.Operation{}
+		for _, op := range report.Operations {
+			if op.Provider == "interaction" {
+				report.Pending = append(report.Pending, op)
+			}
+		}
+	}
+
+	code := 0
+	if !report.Complete {
+		code = 1
+	}
+	for _, v := range report.Verdicts {
+		if v.Status == "fail" || v.Status == "blocked" {
+			code = 1
+		}
+	}
+	return finish(code)
+}

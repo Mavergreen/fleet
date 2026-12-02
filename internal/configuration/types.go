@@ -15,7 +15,14 @@ const (
 	UnsupportedToken ObservationStatus = "unsupported-token"
 )
 
-type Requirement struct{ Rule, Subject, Capability, Desired, Scope, Revision string }
+type Requirement struct {
+	Rule       string `json:"rule"`
+	Subject    string `json:"subject"`
+	Capability string `json:"capability"`
+	Desired    string `json:"desired"`
+	Scope      string `json:"scope"`
+	Revision   string `json:"revision"`
+}
 type Desired struct {
 	Repository    string        `json:"repository"`
 	PolicyVersion string        `json:"policy_version"`
@@ -31,8 +38,22 @@ type Observation struct {
 	Status                    ObservationStatus
 	Value, Locator, SampledAt string
 }
-type Verdict struct{ Rule, Status, Subject, Observed, Remedy string }
-type Operation struct{ Rule, Subject, Provider, Name, Desired, ObservedDigest, Authority string }
+type Verdict struct {
+	Rule     string `json:"rule"`
+	Status   string `json:"status"`
+	Subject  string `json:"subject"`
+	Observed string `json:"observed"`
+	Remedy   string `json:"remedy"`
+}
+type Operation struct {
+	Rule           string `json:"rule"`
+	Subject        string `json:"subject"`
+	Provider       string `json:"provider"`
+	Name           string `json:"operation"`
+	Desired        string `json:"desired"`
+	ObservedDigest string `json:"observed_digest"`
+	Authority      string `json:"authority"`
+}
 type Evaluation struct {
 	Complete   bool        `json:"complete"`
 	Verdicts   []Verdict   `json:"verdicts"`
@@ -48,13 +69,14 @@ type Plan struct {
 	SourceDigest      string      `json:"source_digest"`
 	DesiredDigest     string      `json:"desired_digest"`
 	Principal         string      `json:"principal"`
+	PrincipalID       int64       `json:"principal_id"`
 	ObservationDigest string      `json:"observation_digest"`
 	Operations        []Operation `json:"operations"`
 }
 type Result struct {
 	Operation Operation `json:"operation"`
-	Submitted bool      `json:"submitted"`
-	Verified  bool      `json:"verified"`
+	Submitted bool      `json:"submitted"` // Successful submission response was received.
+	Verified  bool      `json:"verified"`  // Fresh source-bound readback verified the desired state.
 	Detail    string    `json:"detail"`
 }
 type RunResult struct {

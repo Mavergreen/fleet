@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -64,6 +65,14 @@ func TestPolicyExportUsesPureCommandAndRoundtripsFields(t *testing.T) {
 		t.Fatalf("codec roundtrip: %q %v", decoded, err)
 	}
 }
+func TestPolicyCurrentExportReturnsResolvedCommit(t *testing.T) {
+	p := Policy{Runner: &fakePolicyRunner{output: desiredFrame()}}
+	d, err := p.Export(context.Background(), "/source", testRepo, "HEAD")
+	if err != nil || d.Revision != testRevision {
+		t.Fatalf("resolved HEAD lost: %+v %v", d, err)
+	}
+}
+
 func TestPolicyUnknownSchemaAndPartialReportsRefused(t *testing.T) {
 	for _, body := range [][]byte{[]byte("schema\tunknown/v99\nend\t0\n"), []byte(strings.TrimSuffix(string(desiredFrame()), "end\t6\n")), []byte(strings.Replace(string(desiredFrame()), "end\t6", "end\t0", 1))} {
 		p := Policy{Runner: &fakePolicyRunner{output: body}}
@@ -79,8 +88,9 @@ func TestPolicyEvaluateDefersPredicatesToTrustedPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	binding := fmt.Sprintf("%x", sha256.Sum256([]byte("observation\tgithub-automerge\tMavergreen/demo\toperator\tobserved\tfalse\trepos/Mavergreen/demo\n")))
 	rows := identities("evaluation")
-	rows = append(rows, "result\tgithub-automerge\tfail\t"+testRepo+"\tfalse\tenable auto-merge", "intent\tgithub-automerge\t"+testRepo+"\tapi\tset-repository-automerge\ttrue\t"+testSource+"\trepo-administration", "summary\ttrue\t0\t1\t0\t0\t0\t1")
+	rows = append(rows, "result\tgithub-automerge\tfail\t"+testRepo+"\tfalse\tenable auto-merge", "intent\tgithub-automerge\t"+testRepo+"\tapi\tset-repository-automerge\ttrue\t"+binding+"\trepo-administration", "summary\ttrue\t0\t1\t0\t0\t0\t1")
 	r.output = frame(rows...)
 	r.exit = 1
 	observations := []Observation{{Rule: "github-automerge", Subject: testRepo, Principal: "operator", Status: Observed, Value: "false", Locator: "repos/Mavergreen/demo", SampledAt: "2026-12-02T00:00:00Z"}}
@@ -94,6 +104,11 @@ func TestPolicyEvaluateDefersPredicatesToTrustedPolicy(t *testing.T) {
 	if len(r.args) != 1 || r.args[0] != "evaluate" || !strings.Contains(string(r.input), "observation\tgithub-automerge") {
 		t.Fatal("policy was not given frozen metadata observations")
 	}
+	r.output = []byte(strings.Replace(string(r.output), binding, strings.Repeat("f", 64), 1))
+	if _, err := p.Evaluate(context.Background(), d, observations); err == nil {
+		t.Fatal("unbound repair intent accepted")
+	}
+
 }
 func TestPolicyPreservesBlockedCapabilities(t *testing.T) {
 	r := &fakePolicyRunner{output: desiredFrame()}

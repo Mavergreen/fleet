@@ -82,3 +82,25 @@ func TestPolicyRunnerNeverEvaluatesRootAsShellCode(t *testing.T) {
 		t.Fatal("remote facade recursion accepted")
 	}
 }
+
+func TestPolicyRunnerResolvesRelativeRootBeforePrivateCwd(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "product % space")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(base, "remote.sh")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	relative := filepath.Base(root)
+	runner, err := NewExecRunner(program, relative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runner.Run(context.Background(), []string{"export", "--root", relative, "--repo", testRepo, "--revision", testRevision}, nil)
+	if err != nil || result.ExitCode != 0 || !strings.Contains(string(result.Stdout), root) {
+		t.Fatalf("relative root changed with child cwd: %s %v", result.Stdout, err)
+	}
+}

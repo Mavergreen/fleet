@@ -137,6 +137,17 @@ func digest(value string) bool {
 	}
 	return true
 }
+func commitRevision(value string) bool {
+	if len(value) != 40 {
+		return false
+	}
+	for _, c := range value {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
 func identitiesOf(rows [][]string, kind string) (map[string]string, error) {
 	ids := map[string]string{}
 	for _, row := range rows {
@@ -191,6 +202,12 @@ func (p Policy) Export(ctx context.Context, root, repository, revision string) (
 	if err != nil {
 		return Desired{}, err
 	}
+	if !commitRevision(ids["source-revision"]) {
+		return Desired{}, ErrProtocol
+	}
+	if revision == "HEAD" {
+		revision = ids["source-revision"]
+	}
 	if ids["repository"] != repository || ids["source-revision"] != revision {
 		return Desired{}, ErrProtocol
 	}
@@ -243,12 +260,14 @@ func (p Policy) Evaluate(ctx context.Context, d Desired, observations []Observat
 		rows = append(rows, []string{"desired", r.Rule, r.Subject, r.Capability, r.Desired, r.Scope, r.Revision})
 	}
 	seenObservation := map[string]bool{}
+	observedFacts := map[string]Observation{}
 	for _, o := range observations {
 		k := key(o.Rule, o.Subject)
 		if !required[k] || seenObservation[k] || !validObservation(o.Status) || o.Principal == "" || o.Locator == "" || o.SampledAt == "" {
 			return Evaluation{}, ErrProtocol
 		}
 		seenObservation[k] = true
+		observedFacts[k] = o
 		rows = append(rows, []string{"observation", o.Rule, o.Subject, o.Principal, string(o.Status), o.Value, o.Locator, o.SampledAt})
 	}
 	input, err := wire(rows)
@@ -324,7 +343,9 @@ func (p Policy) Evaluate(ctx context.Context, d Desired, observations []Observat
 		}
 	}
 	for _, op := range evaluation.Operations {
-		if seenVerdict[key(op.Rule, op.Subject)] != "fail" {
+		o, exists := observedFacts[key(op.Rule, op.Subject)]
+		binding, bindingErr := observationBinding(o)
+		if !exists || bindingErr != nil || (o.Status != Observed && o.Status != Missing) || op.ObservedDigest != binding || seenVerdict[key(op.Rule, op.Subject)] != "fail" {
 			return Evaluation{}, ErrProtocol
 		}
 	}

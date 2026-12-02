@@ -13,6 +13,7 @@ import (
 
 // Principal is observed account identity. It contains no credential values.
 type Principal struct {
+	ID        int64  `json:"id"`
 	Login     string `json:"login"`
 	Host      string `json:"host"`
 	TokenKind string `json:"token_kind"`
