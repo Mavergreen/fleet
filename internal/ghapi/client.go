@@ -336,6 +336,10 @@ func (c *client) GetPaged(ctx context.Context, path string, each func(json.RawMe
 	return c.getPaged(ctx, path, "", each)
 }
 func (c *client) getPaged(ctx context.Context, path, collection string, each func(json.RawMessage) error) error {
+	return c.getPagedCounted(ctx, path, collection, each, nil)
+}
+
+func (c *client) getPagedCounted(ctx context.Context, path, collection string, each func(json.RawMessage) error, declared *int) error {
 	u, err := url.Parse(c.url(path))
 	if err != nil {
 		return err
@@ -350,7 +354,16 @@ func (c *client) getPaged(ctx context.Context, path, collection string, each fun
 		return fmt.Errorf("github: bad base URL: %s", c.scrub(errString(err)))
 	}
 	next := u.String()
+	seenPages := map[string]bool{}
+	seenItems := 0
 	for next != "" {
+		if declared != nil {
+			if seenPages[next] {
+				return fmt.Errorf("github: counted collection paging loop for %s", path)
+			}
+			seenPages[next] = true
+		}
+
 		b, h, err := c.do(ctx, http.MethodGet, next, path, nil)
 		if err != nil {
 			return err
@@ -358,6 +371,23 @@ func (c *client) getPaged(ctx context.Context, path, collection string, each fun
 		items, err := collectionItems(b, collection)
 		if err != nil {
 			return fmt.Errorf("github: decoding %s: %w", path, err)
+		}
+		if declared != nil {
+			var envelope struct {
+				Total *int `json:"total_count"`
+			}
+			if err := json.Unmarshal(b, &envelope); err != nil || envelope.Total == nil || *envelope.Total < 0 {
+				return fmt.Errorf("github: counted collection total unavailable for %s", path)
+			}
+			if *declared < 0 {
+				*declared = *envelope.Total
+			} else if *declared != *envelope.Total {
+				return fmt.Errorf("github: counted collection total changed for %s", path)
+			}
+			seenItems += len(items)
+			if seenItems > *declared {
+				return fmt.Errorf("github: counted collection exceeds total for %s", path)
+			}
 		}
 		for _, it := range items {
 			if err := each(it); err != nil {
@@ -373,6 +403,9 @@ func (c *client) getPaged(ctx context.Context, path, collection string, each fun
 			}
 			next = nu.String()
 		}
+	}
+	if declared != nil && (*declared < 0 || seenItems != *declared) {
+		return fmt.Errorf("github: counted collection is incomplete for %s", path)
 	}
 	return nil
 }

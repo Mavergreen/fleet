@@ -76,3 +76,28 @@ func (m *Memo) GetPagedCollection(ctx context.Context, path, collection string, 
 	}
 	return nil
 }
+
+// CountedCollectionReader requires a stable total_count and complete retrieval.
+// It is separate from legacy collection reads so callers can require this fact.
+type CountedCollectionReader interface {
+	GetCountedCollection(context.Context, string, string, func(json.RawMessage) error) (int, error)
+}
+
+func GetCountedCollection(ctx context.Context, c Client, path, collection string, each func(json.RawMessage) error) (int, error) {
+	reader, ok := c.(CountedCollectionReader)
+	if !ok {
+		return 0, errors.New("github: counted collection protocol unavailable")
+	}
+	return reader.GetCountedCollection(ctx, path, collection, each)
+}
+
+func (c *client) GetCountedCollection(ctx context.Context, path, collection string, each func(json.RawMessage) error) (int, error) {
+	if collection == "" || collection == ArrayCollection {
+		return 0, errors.New("github: counted named collection required")
+	}
+	total := -1
+	if err := c.getPagedCounted(ctx, path, collection, each, &total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
