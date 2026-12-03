@@ -38,7 +38,7 @@ func TestLifecycleObservationCompleteRepositoryWorkAndAllActiveRefs(t *testing.T
 				t.Error("unbounded historical run crawl")
 			}
 			if status == "in_progress" {
-				fmt.Fprintf(w, `{"total_count":1,"workflow_runs":[{"id":9,"status":"in_progress","event":"workflow_dispatch","head_branch":"topic","head_sha":%q,"path":".github/workflows/release.yml","repository":{"id":42,"full_name":"o/product"}}]}`, sha)
+				fmt.Fprintf(w, `{"total_count":1,"workflow_runs":[{"id":9,"status":"in_progress","event":"workflow_dispatch","head_branch":"topic/%%branch+","head_sha":%q,"path":".github/workflows/release.yml","repository":{"id":42,"full_name":"o/product"}}]}`, sha)
 			} else {
 				fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
 			}
@@ -50,14 +50,14 @@ func TestLifecycleObservationCompleteRepositoryWorkAndAllActiveRefs(t *testing.T
 	defer server.Close()
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	got, err := ObserveLifecycle(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}), "o/product", 42, "refs/heads/main", now)
-	if err != nil || !got.Complete || got.RepositoryID != 42 || got.Revision != sha || len(got.Issues) != 2 || len(got.Pulls) != 1 || len(got.Runs) != 1 || got.Runs[0].HeadBranch != "topic" {
+	if err != nil || !got.Complete || got.RepositoryID != 42 || got.Revision != sha || len(got.Issues) != 2 || len(got.Pulls) != 1 || len(got.Runs) != 1 || got.Runs[0].HeadBranch != "topic/%branch+" {
 		t.Fatalf("observation %+v error %v", got, err)
 	}
 	if counts["/repos/o/product/issues"] != 2 || counts["/repos/o/product/pulls"] != 2 {
 		t.Fatal("collection stability was not reobserved")
 	}
 	frame, err := got.Frame(now)
-	if err != nil || !strings.HasPrefix(string(frame), "schema\tshipyard-lifecycle-observation/v1\n") || !strings.Contains(string(frame), "run-head\t9\tin_progress\tworkflow_dispatch\ttopic") || !strings.Contains(string(frame), "renovate[bot]") {
+	if err != nil || !strings.HasPrefix(string(frame), "schema\tshipyard-lifecycle-observation/v1\n") || !strings.Contains(string(frame), "run-head\t9\tin_progress\tworkflow_dispatch\ttopic/%25branch+") || !strings.Contains(string(frame), "renovate[bot]") {
 		t.Fatalf("frame %s error %v", frame, err)
 	}
 }

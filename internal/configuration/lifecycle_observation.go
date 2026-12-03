@@ -202,7 +202,7 @@ func ObserveLifecycle(ctx context.Context, c ghapi.Client, repository string, ex
 				if err := json.Unmarshal(raw, &v); err != nil {
 					return ErrProtocol
 				}
-				if v.ID <= 0 || runs[v.ID] || v.Status != status || !lifecycleEvent.MatchString(v.Event) || !lifecycleRef.MatchString("refs/heads/"+v.Branch) || !commitRevision(v.SHA) || !lifecycleWorkflow.MatchString(v.Path) || v.Repo.ID != expectedID || !strings.EqualFold(v.Repo.Name, repository) {
+				if v.ID <= 0 || runs[v.ID] || v.Status != status || !lifecycleEvent.MatchString(v.Event) || !validLifecycleHead(v.Branch) || !commitRevision(v.SHA) || !lifecycleWorkflow.MatchString(v.Path) || v.Repo.ID != expectedID || !strings.EqualFold(v.Repo.Name, repository) {
 					return ErrProtocol
 				}
 				runs[v.ID] = true
