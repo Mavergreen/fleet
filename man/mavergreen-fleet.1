@@ -79,6 +79,8 @@ visible for review. Active workflow runs are collected across branches;
 API head-branch labels do not establish a workflow execution ref or publication role.
 The native Shipyard planner prepares the source-bound proposal and reports
 unverified operation-specific evidence as blocked.
+The report exposes the exact repository, numeric ID, target ref, base commit
+and mutation scope; Fleet checks these against its fresh observations.
 Standard output is the native planning report; with
 .Fl -json
 it is included as

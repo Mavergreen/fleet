@@ -73,6 +73,19 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 	if err != nil || got.ExitCode != 0 || !strings.Contains(string(got.Records), "identity\texecution-authority\tnone") || got.RepositoryID != 42 {
 		t.Fatalf("readiness: %+v %v", got, err)
 	}
+	rows, err := parseFrame(got.Records, "shipyard-policy/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := map[string]string{}
+	for _, row := range rows {
+		if len(row) == 3 && row[0] == "identity" {
+			target[row[1]] = row[2]
+		}
+	}
+	if target["repository"] != "o/product" || target["repository-id"] != "42" || target["ref"] != "refs/heads/main" || target["base-revision"] != head || target["mutation-scope"] != "git-push" {
+		t.Fatalf("unreviewable target: %v", target)
+	}
 	contributor = true
 	blocked, err := PlanObservedLifecycle(context.Background(), client, Policy{Runner: runner}, root, "push", "o/product", "refs/heads/main", now)
 	if err != nil || blocked.ExitCode != 2 || !strings.Contains(string(blocked.Records), "https://github.com/o/product/issues/3") {
@@ -83,7 +96,7 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 	if err == nil || len(failed.Records) != 0 {
 		t.Fatalf("denied observations became a plan: %+v %v", failed, err)
 	}
-	for _, kind := range []string{"authority", "observation", "operation", "truncated", "exit"} {
+	for _, kind := range []string{"authority", "observation", "operation", "truncated", "exit", "target", "scope"} {
 		changed := string(got.Records)
 		code := 0
 		switch kind {
@@ -102,6 +115,10 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 			changed = changed[:len(changed)-8]
 		case "exit":
 			code = 2
+		case "target":
+			changed = strings.ReplaceAll(changed, "identity\tref\trefs/heads/main", "identity\tref\trefs/heads/other")
+		case "scope":
+			changed = strings.ReplaceAll(changed, "identity\tmutation-scope\tgit-push", "identity\tmutation-scope\trelease-publish")
 		}
 		_, err := (Policy{Runner: &fakePolicyRunner{output: []byte(changed), exit: code}}).PlanLifecycle(context.Background(), root, "push", got.Observation, now())
 		if err == nil {

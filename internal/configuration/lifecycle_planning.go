@@ -105,7 +105,11 @@ func (p Policy) PlanLifecycle(ctx context.Context, root, operation string, obser
 	if code != 0 {
 		disposition = "blocked"
 	}
-	if len(ids) != 9 || count == 0 || code != response.ExitCode || ids["scope"] != "lifecycle-preflight-observations" || ids["execution-authority"] != "none" || ids["operation"] != operation || ids["disposition"] != disposition || !commitRevision(ids["revision"]) || ids["observation-sha256"] != fmt.Sprintf("%x", sha256.Sum256(input)) {
+	scope := map[string]string{"push": "git-push", "release": "release-publish", "setup": "github-setup", "review": "review-record"}[operation]
+	if ids["repository"] != observed.Repository || ids["repository-id"] != strconv.FormatInt(observed.RepositoryID, 10) || ids["ref"] != observed.Ref || ids["base-revision"] != observed.Revision || ids["mutation-scope"] != scope {
+		return LifecyclePlanningResult{}, ErrProtocol
+	}
+	if len(ids) != 14 || count == 0 || code != response.ExitCode || ids["scope"] != "lifecycle-preflight-observations" || ids["execution-authority"] != "none" || ids["operation"] != operation || ids["disposition"] != disposition || !commitRevision(ids["revision"]) || ids["observation-sha256"] != fmt.Sprintf("%x", sha256.Sum256(input)) {
 		return LifecyclePlanningResult{}, ErrProtocol
 	}
 	for _, key := range []string{"snapshot-sha256", "helper-sha256", "proposal-sha256", "observation-sha256"} {
