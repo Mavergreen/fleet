@@ -38,7 +38,7 @@ func PlanObservedLifecycle(ctx context.Context, c ghapi.Client, p Policy, root, 
 	if identity.ID <= 0 || !strings.EqualFold(identity.Repository, repository) {
 		return LifecyclePlanningResult{}, ErrProtocol
 	}
-	observed, err := ObserveLifecycle(ctx, c, repository, identity.ID, ref, now())
+	observed, err := observeLifecycle(ctx, c, repository, identity.ID, ref, now(), operation == "release")
 	if err != nil {
 		return LifecyclePlanningResult{}, err
 	}

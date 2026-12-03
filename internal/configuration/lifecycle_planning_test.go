@@ -36,6 +36,7 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 		head = strings.TrimSpace(string(out))
 	}
 	denied, contributor := false, false
+	releaseDenied, releaseReads := false, 0
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
 			t.Errorf("mutation: %s", r.Method)
@@ -50,6 +51,13 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 				w.WriteHeader(403)
 			} else if contributor {
 				fmt.Fprint(w, `[{"id":1,"number":3,"state":"open","title":"human work","html_url":"https://github.com/o/product/issues/3","user":{"login":"alice"}}]`)
+			} else {
+				fmt.Fprint(w, `[]`)
+			}
+		case "/repos/o/product/releases":
+			releaseReads++
+			if releaseDenied {
+				w.WriteHeader(403)
 			} else {
 				fmt.Fprint(w, `[]`)
 			}
@@ -86,6 +94,19 @@ func TestLifecyclePlanUsesActualNativeSourceAndFreshProvider(t *testing.T) {
 	if target["repository"] != "o/product" || target["repository-id"] != "42" || target["ref"] != "refs/heads/main" || target["base-revision"] != head || target["mutation-scope"] != "git-push" {
 		t.Fatalf("unreviewable target: %v", target)
 	}
+	if releaseReads != 0 {
+		t.Fatal("ordinary planning fetched release history")
+	}
+	release, err := PlanObservedLifecycle(context.Background(), client, Policy{Runner: runner}, root, "release", "o/product", "refs/heads/main", now)
+	if err != nil || release.ExitCode != 1 || releaseReads != 2 || !strings.Contains(string(release.Records), "result\tfirst-readme-reviewed\tfail\tREADME.md") {
+		t.Fatalf("missing first-release README escaped: %+v %v reads%d", release, err, releaseReads)
+	}
+	releaseDenied = true
+	noHistory, err := PlanObservedLifecycle(context.Background(), client, Policy{Runner: runner}, root, "release", "o/product", "refs/heads/main", now)
+	if err == nil || len(noHistory.Records) != 0 {
+		t.Fatal("denied release history became a plan")
+	}
+	releaseDenied = false
 	contributor = true
 	blocked, err := PlanObservedLifecycle(context.Background(), client, Policy{Runner: runner}, root, "push", "o/product", "refs/heads/main", now)
 	if err != nil || blocked.ExitCode != 2 || !strings.Contains(string(blocked.Records), "https://github.com/o/product/issues/3") {

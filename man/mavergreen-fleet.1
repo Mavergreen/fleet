@@ -81,6 +81,11 @@ The native Shipyard planner prepares the source-bound proposal and reports
 unverified operation-specific evidence as blocked.
 The report exposes the exact repository, numeric ID, target ref, base commit
 and mutation scope; Fleet checks these against its fresh observations.
+Release readiness additionally reads stable complete release history.
+A repository with no release must pass Shipyard's existing README marker check
+at the proposed commit. An unrelated tag does not bypass it; unreadable history
+cannot establish that this is a first or subsequent release.
+This check does not establish human authorship.
 Standard output is the native planning report; with
 .Fl -json
 it is included as

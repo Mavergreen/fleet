@@ -239,6 +239,8 @@ func TestLifecycleFrameUsesNativeShipyardContract(t *testing.T) {
 	now := time.Now()
 	sha := strings.Repeat("a", 40)
 	o := LifecycleObservation{Repository: "o/product", RepositoryID: 42, Ref: "refs/heads/main", Revision: sha, SampledAt: now, Complete: true, Issues: []LifecycleIssue{{3, "alice", "percent% and\ttab\nline", "https://github.com/o/product/issues/3"}}, Runs: []LifecycleRun{{9, "queued", "push", "topic/%branch+", sha, ".github/workflows/ci.yml"}}}
+	o.ReleaseCoverage = true
+	o.Releases = []int64{91}
 	frame, err := o.Frame(now)
 	if err != nil {
 		t.Fatal(err)

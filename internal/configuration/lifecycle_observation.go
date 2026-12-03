@@ -28,14 +28,16 @@ type LifecycleRun struct {
 	Status, Event, HeadBranch, Head, Path string
 }
 type LifecycleObservation struct {
-	Repository    string
-	RepositoryID  int64
-	Ref, Revision string
-	SampledAt     time.Time
-	Complete      bool
-	Issues        []LifecycleIssue
-	Pulls         []LifecyclePull
-	Runs          []LifecycleRun
+	Repository      string
+	RepositoryID    int64
+	Ref, Revision   string
+	SampledAt       time.Time
+	Complete        bool
+	Issues          []LifecycleIssue
+	Pulls           []LifecyclePull
+	Runs            []LifecycleRun
+	ReleaseCoverage bool
+	Releases        []int64
 }
 
 var lifecycleRef = regexp.MustCompile(`^refs/heads/[A-Za-z0-9._/-]+$`)
@@ -54,6 +56,10 @@ var activeLifecycleStatuses = []string{"queued", "in_progress", "requested", "wa
 // collection returns no complete/partial result; policy and write authority stay
 // outside this provider. Status searches are bounded by GitHub's 1,000-run cap.
 func ObserveLifecycle(ctx context.Context, c ghapi.Client, repository string, expectedID int64, ref string, now time.Time) (LifecycleObservation, error) {
+	return observeLifecycle(ctx, c, repository, expectedID, ref, now, false)
+}
+
+func observeLifecycle(ctx context.Context, c ghapi.Client, repository string, expectedID int64, ref string, now time.Time, includeReleases bool) (LifecycleObservation, error) {
 	if c == nil || !validRepository(repository) || expectedID <= 0 || !lifecycleRef.MatchString(ref) || now.IsZero() {
 		return LifecycleObservation{}, ErrProtocol
 	}
@@ -216,6 +222,24 @@ func ObserveLifecycle(ctx context.Context, c ghapi.Client, repository string, ex
 				return LifecycleObservation{}, fmt.Errorf("workflow-run search completeness unavailable at GitHub cap")
 			}
 		}
+		if includeReleases {
+			releaseIDs := map[int64]bool{}
+			if err := ghapi.GetPagedCollection(ctx, c, base+"/releases?per_page=100", ghapi.ArrayCollection, func(raw json.RawMessage) error {
+				var v struct {
+					ID int64 `json:"id"`
+				}
+				if err := json.Unmarshal(raw, &v); err != nil || v.ID <= 0 || releaseIDs[v.ID] {
+					return ErrProtocol
+				}
+				releaseIDs[v.ID] = true
+				result.Releases = append(result.Releases, v.ID)
+				return nil
+			}); err != nil {
+				return LifecycleObservation{}, err
+			}
+			sort.Slice(result.Releases, func(i, j int) bool { return result.Releases[i] < result.Releases[j] })
+			result.ReleaseCoverage = true
+		}
 		sort.Slice(result.Issues, func(i, j int) bool { return result.Issues[i].Number < result.Issues[j].Number })
 		sort.Slice(result.Pulls, func(i, j int) bool { return result.Pulls[i].Number < result.Pulls[j].Number })
 		sort.Slice(result.Runs, func(i, j int) bool { return result.Runs[i].ID < result.Runs[j].ID })
@@ -278,6 +302,16 @@ func (o LifecycleObservation) Frame(now time.Time) ([]byte, error) {
 		}
 		runs[v.ID] = true
 	}
+	if !o.ReleaseCoverage && len(o.Releases) != 0 {
+		return nil, ErrProtocol
+	}
+	releaseIDs := map[int64]bool{}
+	for _, id := range o.Releases {
+		if id <= 0 || releaseIDs[id] {
+			return nil, ErrProtocol
+		}
+		releaseIDs[id] = true
+	}
 	rows := [][]string{{"identity", "repository", o.Repository}, {"identity", "repository-id", strconv.FormatInt(o.RepositoryID, 10)}, {"identity", "ref", o.Ref}, {"identity", "revision", o.Revision}, {"identity", "sampled-at", strconv.FormatInt(o.SampledAt.Unix(), 10)}, {"coverage", "pulls", "complete"}, {"coverage", "issues", "complete"}, {"coverage", "runs", "complete"}}
 	for _, v := range o.Issues {
 		rows = append(rows, []string{"issue", strconv.Itoa(v.Number), v.Actor, v.Title, v.URL})
@@ -287,6 +321,12 @@ func (o LifecycleObservation) Frame(now time.Time) ([]byte, error) {
 	}
 	for _, v := range o.Runs {
 		rows = append(rows, []string{"run-head", strconv.FormatInt(v.ID, 10), v.Status, v.Event, v.HeadBranch, v.Head, v.Path})
+	}
+	if o.ReleaseCoverage {
+		rows = append(rows, []string{"coverage", "releases", "complete"})
+		for _, id := range o.Releases {
+			rows = append(rows, []string{"release", strconv.FormatInt(id, 10)})
+		}
 	}
 	return wireSchema("shipyard-lifecycle-observation/v1", rows)
 }
