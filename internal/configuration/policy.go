@@ -74,8 +74,11 @@ func decodeField(value string) (string, error) {
 	return out.String(), nil
 }
 func wire(rows [][]string) ([]byte, error) {
+	return wireSchema("shipyard-remote/v1", rows)
+}
+func wireSchema(schema string, rows [][]string) ([]byte, error) {
 	var out strings.Builder
-	out.WriteString("schema\tshipyard-remote/v1\n")
+	out.WriteString("schema\t" + schema + "\n")
 	for _, row := range rows {
 		for i, v := range row {
 			if i > 0 {
