@@ -405,7 +405,7 @@ func (c *client) getPagedCounted(ctx context.Context, path, collection string, e
 		}
 	}
 	if declared != nil && (*declared < 0 || seenItems != *declared) {
-		return fmt.Errorf("github: counted collection is incomplete for %s", path)
+		return fmt.Errorf("github: counted collection is incomplete for %s: retrieved %d of %d declared items", path, seenItems, *declared)
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,9 @@ func TestCountedCollectionRequiresCompleteStableDeclaredTotal(t *testing.T) {
 			valid := scenario == "complete" || scenario == "empty"
 			if (err == nil) != valid {
 				t.Fatalf("count=%d total=%d error=%v", count, total, err)
+			}
+			if scenario == "truncated" && (err == nil || !strings.Contains(err.Error(), "retrieved 1 of 2 declared items")) {
+				t.Fatalf("missing bounded count diagnostic: %v", err)
 			}
 			if valid && (total != count || (scenario == "complete" && count != 2)) {
 				t.Fatalf("unbound count %d/%d", count, total)
