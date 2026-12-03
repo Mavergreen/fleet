@@ -56,6 +56,13 @@ printf '%s\n' "$@"
 	if _, err = r.Run(context.Background(), []string{"release-plan", "--root", trusted}, nil); !errors.Is(err, ErrProtocol) {
 		t.Fatal("release planner accepted a different source root")
 	}
+	result, err = r.Run(context.Background(), []string{"lifecycle-plan", "--root", root, "--operation", "push", "--repo", testRepo, "--repository-id", "42", "--ref", "refs/heads/main"}, []byte("observations"))
+	if err != nil || result.ExitCode != 0 || !strings.Contains(string(result.Stdout), root) {
+		t.Fatalf("lifecycle planning escaped/refused credential-free runner: %+v %v", result, err)
+	}
+	if _, err = r.Run(context.Background(), []string{"lifecycle-plan", "--root", trusted, "--operation", "push", "--repo", testRepo, "--repository-id", "42", "--ref", "refs/heads/main"}, nil); !errors.Is(err, ErrProtocol) {
+		t.Fatal("lifecycle planner accepted a different source root")
+	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("product hook executed")
 	}

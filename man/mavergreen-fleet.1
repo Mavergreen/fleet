@@ -63,6 +63,32 @@ Each finding ends with what to do about it.
 A red workflow says how many runs in a row have failed and since when,
 and names the failing job and step, with the step's error when GitHub recorded one.
 An empty list still says what was checked.
+.It Cm preflight Fl -operation Ar operation Fl -repo Ar owner/repo
+Inspects lifecycle readiness for
+.Cm setup , push , release ,
+or
+.Cm review
+using a local source checkout and fresh repository-specific observations.
+.Fl -root
+selects the checkout and
+.Fl -ref
+selects the target branch (default
+.Ql refs/heads/main ) .
+Open issues and all pull requests, including Renovate pull requests, remain
+visible for review. Active workflow runs are collected across branches;
+API head-branch labels do not establish a workflow execution ref or publication role.
+The native Shipyard planner prepares the source-bound proposal and reports
+unverified operation-specific evidence as blocked.
+Standard output is the native planning report; with
+.Fl -json
+it is included as
+.Ql policy_records .
+Exit 0 means ready for host review, 2 means a blocked policy report,
+and 1 means a policy failure or unavailable observations or planner.
+All reports carry execution authority
+.Ql none .
+No operation is executed, no contributor reply is posted, and no credentials
+are configured or refreshed.
 .It Cm release-plan Op Fl -root Ar directory Fl -context Ar file
 Previews a release with fresh repository-specific published-release observations
 and trusted installed Shipyard policy. Standard output is a versioned native

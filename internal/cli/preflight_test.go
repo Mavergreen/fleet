@@ -1,0 +1,120 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Mavergreen/fleet/internal/ghapi"
+)
+
+func TestPreflightCommandUsesNativeAuthorityWithoutMutations(t *testing.T) {
+	program := os.Getenv("SHIPYARD_POLICY_TEST")
+	if program == "" {
+		t.Skip("SHIPYARD_POLICY_TEST not selected")
+	}
+	configureNoRealGH(t)
+	root := filepath.Join(t.TempDir(), "product % space")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "INGREDIENTS.md"), []byte("ingredients\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var head string
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"}, {"rev-parse", "HEAD"}} {
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git: %s %v", out, err)
+		}
+		head = strings.TrimSpace(string(out))
+	}
+	mode := "records"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Errorf("preflight mutated %s", r.Method)
+		}
+		switch r.URL.Path {
+		case "/repos/o/product":
+			fmt.Fprint(w, `{"id":42,"full_name":"o/product"}`)
+		case "/repos/o/product/git/ref/heads/main":
+			fmt.Fprintf(w, `{"ref":"refs/heads/main","object":{"type":"commit","sha":%q}}`, head)
+		case "/repos/o/product/issues":
+			if mode == "denied" {
+				w.WriteHeader(403)
+			} else if mode == "contributor" {
+				fmt.Fprint(w, `[{"id":1,"number":3,"state":"open","title":"Human work","html_url":"https://github.com/o/product/issues/3","user":{"login":"alice"}}]`)
+			} else {
+				fmt.Fprint(w, `[]`)
+			}
+		case "/repos/o/product/pulls":
+			fmt.Fprint(w, `[]`)
+		case "/repos/o/product/actions/runs":
+			fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	old := newClient
+	defer func() { newClient = old }()
+	newClient = func(token string, _ io.Writer) ghapi.Client {
+		if token != "fixture-token" {
+			t.Error("wrong credential")
+		}
+		return ghapi.New(token, ghapi.Options{BaseURL: server.URL})
+	}
+	for _, value := range []string{"records", "json", "contributor", "denied"} {
+		mode = value
+		e, out, errb := testEnv()
+		e.Now = time.Now
+		e.Getenv = func(key string) string {
+			switch key {
+			case "GITHUB_TOKEN":
+				return "fixture-token"
+			case "SHIPYARD_SCRIPTS":
+				return filepath.Dir(filepath.Dir(program))
+			}
+			return ""
+		}
+		args := []string{"preflight", "--root", root, "--operation", "push", "--repo", "o/product", "--ref", "refs/heads/main"}
+		if mode == "json" {
+			args = append([]string{"--json"}, args...)
+		}
+		code := Run(args, e)
+		want := 0
+		if mode == "contributor" {
+			want = 2
+		}
+		if mode == "denied" {
+			want = 1
+		}
+		if code != want {
+			t.Fatalf("%s exit=%d want=%d: %s %s", mode, code, want, out, errb)
+		}
+		if mode == "denied" {
+			if out.Len() != 0 {
+				t.Fatal("denied collection produced report")
+			}
+			continue
+		}
+		if !strings.Contains(out.String(), "none") || strings.Contains(out.String(), "fixture-token") {
+			t.Fatalf("authority/credential boundary: %s", out)
+		}
+		if mode == "contributor" && !strings.Contains(out.String(), "https://github.com/o/product/issues/3") {
+			t.Fatal("blocked work disappeared")
+		}
+	}
+	e, _, _ := testEnv()
+	if code := Run([]string{"preflight", "--apply", "--operation", "push", "--repo", "o/product"}, e); code != 2 {
+		t.Fatalf("accepted apply: %d", code)
+	}
+}

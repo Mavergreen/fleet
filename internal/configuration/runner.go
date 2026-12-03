@@ -49,8 +49,8 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 		return RunResult{}, ErrUnavailable
 	}
 	switch args[0] {
-	case "export", "release-plan":
-		if (args[0] == "export" && (len(args) != 7 || args[1] != "--root" || args[3] != "--repo" || args[5] != "--revision")) || (args[0] == "release-plan" && (len(args) != 3 || args[1] != "--root")) {
+	case "export", "release-plan", "lifecycle-plan":
+		if (args[0] == "export" && (len(args) != 7 || args[1] != "--root" || args[3] != "--repo" || args[5] != "--revision")) || (args[0] == "release-plan" && (len(args) != 3 || args[1] != "--root")) || (args[0] == "lifecycle-plan" && (len(args) != 11 || args[1] != "--root" || args[3] != "--operation" || args[5] != "--repo" || args[7] != "--repository-id" || args[9] != "--ref")) {
 			return RunResult{}, ErrProtocol
 		}
 		absolute, err := filepath.Abs(args[2])
