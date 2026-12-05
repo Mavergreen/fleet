@@ -58,11 +58,12 @@ func (e *HTTPError) Error() string {
 }
 
 type client struct {
-	token string
-	base  string
-	sem   chan struct{}
-	sleep func(time.Duration)
-	hc    *http.Client
+	token           string
+	base            string
+	sem             chan struct{}
+	sleep           func(time.Duration)
+	hc              *http.Client
+	strictReadLimit int64
 
 	notice    io.Writer
 	noticeMu  sync.Mutex
@@ -222,6 +223,9 @@ func (c *client) once(ctx context.Context, method, fullURL, display string, body
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if c.strictReadLimit > 0 {
+		req.Header.Set("Cache-Control", "no-cache")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -235,7 +239,17 @@ func (c *client) once(ctx context.Context, method, fullURL, display string, body
 			c.remaining.Store(n)
 		}
 	}
-	data, err := io.ReadAll(resp.Body)
+	var responseBody io.Reader = resp.Body
+	if c.strictReadLimit > 0 {
+		if method != http.MethodGet || resp.StatusCode != http.StatusOK || len(resp.Header.Values("X-GitHub-SSO")) != 0 {
+			return nil, nil, errors.New("github: strict read unavailable"), -1
+		}
+		responseBody = io.LimitReader(resp.Body, c.strictReadLimit+1)
+	}
+	data, err := io.ReadAll(responseBody)
+	if c.strictReadLimit > 0 && (int64(len(data)) > c.strictReadLimit || !strictResponseJSON(data)) {
+		return nil, nil, errors.New("github: strict read has an invalid response body"), -1
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("github: reading %s: %s", display, c.scrub(err.Error())), -1
 	}
