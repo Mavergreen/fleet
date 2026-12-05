@@ -72,7 +72,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 			}
 			fmt.Fprint(w, `{"workflow_runs":[
 				{"id":15,"event":"workflow_dispatch","head_branch":"main","status":"completed","conclusion":"success"},
-				{"id":14,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","updated_at":"2026-12-04T04:00:00Z","html_url":"https://github.com/Mavergreen/demo/actions/runs/14"},
+				{"id":14,"run_attempt":2,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","updated_at":"2026-12-04T04:00:00Z","html_url":"https://github.com/Mavergreen/demo/actions/runs/14"},
 				{"id":13,"event":"workflow_dispatch","head_branch":"main","status":"completed","conclusion":"success"},
 				{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","updated_at":"2026-12-04T02:00:00Z"}
 			]}`)
@@ -85,8 +85,10 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 			hash := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...))
 			fmt.Fprintf(w, `{"type":"file","path":%q,"sha":"%x","encoding":"base64","content":%q}`,
 				".github/workflows/"+name+".yml", hash, base64.StdEncoding.EncodeToString(data))
-		case repository + "/actions/runs/14/jobs":
-			fmt.Fprint(w, `{"jobs":[]}`)
+		case repository + "/actions/runs/14/attempts/2/jobs":
+			fmt.Fprint(w, `{"total_count":1,"jobs":[{"id":147,"run_id":14,"run_attempt":2,"name":"verify","conclusion":"failure","steps":[{"name":"Build pinned release","conclusion":"failure"}]}]}`)
+		case repository + "/check-runs/147/annotations":
+			fmt.Fprint(w, `[]`)
 		default:
 			t.Errorf("unexpected read %s", r.URL)
 			w.WriteHeader(http.StatusNotFound)
@@ -131,7 +133,8 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 	}
 	pr, ci := report.Findings[0], report.Findings[1]
 	if pr.Kind != model.KindStuckPR || pr.Item != "demo#1" || !strings.Contains(pr.Why, "checks unproven") ||
-		ci.Kind != model.KindRedWorkflow || ci.Item != "demo:current" || !strings.HasSuffix(ci.URL, "/14") || !strings.Contains(ci.Why, "red 2 runs") {
+		ci.Kind != model.KindRedWorkflow || ci.Item != "demo:current" || !strings.HasSuffix(ci.URL, "/14") ||
+		!strings.Contains(ci.Why, "red 2 runs") || ci.Fix != "verify › Build pinned release" {
 		t.Fatalf("wrong public attention findings: %s", out)
 	}
 }

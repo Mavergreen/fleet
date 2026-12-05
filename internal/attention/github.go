@@ -440,8 +440,12 @@ var genericExit = regexp.MustCompile(`^Process completed with exit code \d+\.?$`
 // failure annotation on that job that says more than its exit code (first non-blank line
 // only). job is "" when no step failed. A jobs read error comes back as err; an
 // annotations read error comes back as err with job and step filled in.
-func FailingStep(ctx context.Context, c githubReader, org, repo string, runID int64) (job, step, msg string, err error) {
-	jpath := fmt.Sprintf("%s/actions/runs/%d/jobs?per_page=100", base(org, repo), runID)
+func FailingStep(ctx context.Context, c githubReader, org, repo string, run Run) (job, step, msg string, err error) {
+	runPath := fmt.Sprintf("%s/actions/runs/%d", base(org, repo), run.ID)
+	if run.RunAttempt > 0 {
+		runPath += fmt.Sprintf("/attempts/%d", run.RunAttempt)
+	}
+	jpath := runPath + "/jobs?per_page=100"
 	// Paged: a big matrix run's failing job can be past the first 100.
 	var jobID int64
 	err = c.GetPaged(ctx, jpath, func(raw json.RawMessage) error {
@@ -450,6 +454,9 @@ func FailingStep(ctx context.Context, c githubReader, org, repo string, runID in
 		}
 		var j struct {
 			ID         int64  `json:"id"`
+			RunID      *int64 `json:"run_id"`
+			RunAttempt *int   `json:"run_attempt"`
+			HeadSHA    string `json:"head_sha"`
 			Name       string `json:"name"`
 			Conclusion string `json:"conclusion"`
 			Steps      []struct {
@@ -460,6 +467,11 @@ func FailingStep(ctx context.Context, c githubReader, org, repo string, runID in
 		if err := json.Unmarshal(raw, &j); err != nil {
 			return err
 		}
+		if (j.RunID != nil && *j.RunID != run.ID) ||
+			(run.RunAttempt > 0 && j.RunAttempt != nil && *j.RunAttempt != run.RunAttempt) ||
+			(run.HeadSHA != "" && j.HeadSHA != "" && j.HeadSHA != run.HeadSHA) {
+			return fmt.Errorf("job %d does not belong to the observed workflow attempt", j.ID)
+		}
 		if j.Conclusion != "failure" && j.Conclusion != "timed_out" {
 			return nil
 		}
@@ -467,6 +479,9 @@ func FailingStep(ctx context.Context, c githubReader, org, repo string, runID in
 			// A timed-out job's running step is marked cancelled.
 			if st.Conclusion == "failure" || st.Conclusion == "timed_out" ||
 				(j.Conclusion == "timed_out" && st.Conclusion == "cancelled") {
+				if j.ID <= 0 {
+					return fmt.Errorf("failed job is missing its ID")
+				}
 				job, step, jobID = j.Name, st.Name, j.ID
 				return nil
 			}

@@ -300,7 +300,7 @@ func (rc *repoCollector) workflows() {
 				Repo: rc.repo, Item: rc.repo + ":" + wr.Workflow.Name, URL: run.HTMLURL, Kind: model.KindRedWorkflow,
 				Since: st.Since,
 				Why:   streakWhy(st),
-				Fix:   rc.failingStep(run.ID),
+				Fix:   rc.failingStep(run),
 			})
 			break
 		}
@@ -320,10 +320,10 @@ func streakWhy(s Streak) string {
 }
 
 // failingStep is a red run's Fix: "job › step: error", as much of it as can be read.
-func (rc *repoCollector) failingStep(runID int64) string {
-	job, step, msg, err := FailingStep(rc.ctx, rc.c, rc.org, rc.repo, runID)
+func (rc *repoCollector) failingStep(run Run) string {
+	job, step, msg, err := FailingStep(rc.ctx, rc.c, rc.org, rc.repo, run)
 	if err != nil {
-		rc.unreadErr(fmt.Sprintf("jobs for %s run %d", rc.repo, runID), err)
+		rc.unreadErr(fmt.Sprintf("jobs for %s run %d", rc.repo, run.ID), err)
 	}
 	switch {
 	case job == "":
