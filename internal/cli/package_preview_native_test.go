@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Mavergreen/fleet/internal/configuration/browser"
+	"github.com/Mavergreen/fleet/internal/ghapi"
+)
+
+func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) {
+	program := os.Getenv("SHIPYARD_POLICY_TEST")
+	if program == "" {
+		t.Skip("SHIPYARD_POLICY_TEST not selected")
+	}
+	configureNoRealGH(t)
+	base := t.TempDir()
+	root := filepath.Join(base, "product with space")
+	workflows := filepath.Join(root, ".github", "workflows")
+	if err := os.MkdirAll(workflows, 0700); err != nil {
+		t.Fatal(err)
+	}
+	workflow := "on: push\njobs:\n  test:\n    runs-on: macos-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n"
+	if err := os.WriteFile(filepath.Join(workflows, "ci.yml"), []byte(workflow), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "INGREDIENTS.md"), []byte("ingredients\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", "https://github.com/Mavergreen/widget.git"},
+		{"add", "."},
+		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"},
+	} {
+		if data, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %s %v", data, err)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("preview attempted a provider write: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"id":13,"login":"reviewer","type":"User"}`)
+		case "/repos/Mavergreen/widget":
+			fmt.Fprint(w, `{"id":42,"full_name":"Mavergreen/widget","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
+		case "/orgs/Mavergreen/packages/container/mavericks-vm-images":
+			fmt.Fprint(w, `{"id":38,"name":"mavericks-vm-images","package_type":"container","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
+		default:
+			t.Errorf("unexpected provider call: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	old := newClient
+	defer func() { newClient = old }()
+	newClient = func(token string, _ io.Writer) ghapi.Client {
+		if token != "preview-fixture-token" {
+			t.Fatal("wrong fixture token")
+		}
+		return ghapi.New(token, ghapi.Options{BaseURL: server.URL})
+	}
+
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := filepath.Join(base, "browser worker")
+	line := "#!/bin/sh\nexec '" + strings.ReplaceAll(binary, "'", "'\\''") + "' -test.run '^TestPackagePreviewBrowserWorker$' -- package-preview-worker\n"
+	if err := os.WriteFile(worker, []byte(line), 0700); err != nil {
+		t.Fatal(err)
+	}
+	e, out, errs := testEnv()
+	e.Getenv = func(name string) string {
+		switch name {
+		case "GITHUB_TOKEN":
+			return "preview-fixture-token"
+		case "SHIPYARD_SCRIPTS":
+			return filepath.Dir(filepath.Dir(program))
+		}
+		return ""
+	}
+	args := []string{"configure", "--json", "--root", root, "--repo", "Mavergreen/widget", "--preview-package-access", worker}
+	if code := Run(args, e); code != 0 {
+		t.Fatalf("preview exit %d: %s\n%s", code, out, errs)
+	}
+	for _, value := range []string{`"execution_authority": "none"`, `"source_revision":`, `"resource_id": 38`, `"actor_id": 13`, `"current_role": "read"`, `"needs_change": true`} {
+		if !strings.Contains(out.String(), value) {
+			t.Fatalf("missing %s: %s", value, out)
+		}
+	}
+	out.Reset()
+	if code := Run(append(args, "--apply"), e); code != 2 || out.Len() != 0 {
+		t.Fatalf("package preview accepted apply: %d %s", code, out)
+	}
+}
+
+func TestPackagePreviewBrowserWorker(t *testing.T) {
+	for _, arg := range os.Args {
+		if arg != "package-preview-worker" {
+			continue
+		}
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var request browser.Request
+		if err := json.Unmarshal(data, &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Mode != "observe" || request.Target.RepositoryID != 42 || request.Target.ResourceID != 38 ||
+			request.Actor.ID != 13 || request.Role != "write" || os.Getenv("GITHUB_TOKEN") != "" ||
+			bytes.Contains(data, []byte("preview-fixture-token")) {
+			t.Fatal("invalid package review worker request")
+		}
+		reply := browser.Reply{
+			Schema: browser.Schema, RequestID: request.ID,
+			RequestDigest: fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSuffix(data, []byte("\n")))),
+			Target:        request.Target, Actor: request.Actor,
+			Complete: true, State: "observed",
+			Observation: &browser.Observation{
+				SampledAt: request.CreatedAt, Grants: []browser.Grant{{RepositoryID: 42, Role: "read"}},
+			},
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(reply); err != nil {
+			t.Fatal(err)
+		}
+		os.Exit(0)
+	}
+}

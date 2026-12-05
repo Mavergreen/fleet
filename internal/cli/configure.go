@@ -10,10 +10,11 @@ import (
 	"strings"
 
 	"github.com/Mavergreen/fleet/internal/configuration"
+	"github.com/Mavergreen/fleet/internal/configuration/browser"
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply]"
+const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply|--preview-package-access EXECUTOR]"
 
 type capabilityObservation struct {
 	Rule       string                          `json:"rule"`
@@ -72,7 +73,12 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	revision := flags.String("revision", "HEAD", "expected source revision")
 	dry := flags.Bool("dry-run", false, "print a bound repair plan without applying it")
 	apply := flags.Bool("apply", false, "apply the scoped plan after fresh preflight and verify readback")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || *repository == "" || (*dry && *apply) {
+	packageExecutor := flags.String("preview-package-access", "", "absolute path to the configured read-only browser executor")
+	parseErr := flags.Parse(args)
+	packageSelected := false
+	flags.Visit(func(f *flag.Flag) { packageSelected = packageSelected || f.Name == "preview-package-access" })
+	if parseErr != nil || flags.NArg() != 0 || *repository == "" || (*dry && *apply) ||
+		(packageSelected && (*apply || *dry || !filepath.IsAbs(*packageExecutor))) {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, configureUsage)
 		return 2
 	}
@@ -159,6 +165,45 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	client, err := connectScoped(e, absolute)
 	if err != nil {
 		return blocked(err)
+	}
+	if packageSelected {
+		policy := configuration.Policy{Runner: runner}
+		desired, err := policy.Export(ctx, absolute, *repository, *revision)
+		if err != nil {
+			return blocked(err)
+		}
+		executor, err := browser.NewExecutor(browser.Options{Root: absolute, Program: *packageExecutor, Now: e.Now})
+		if err != nil {
+			return blocked(err)
+		}
+		preview, err := configuration.PreviewDeclaredPackageAccess(ctx, client, desired, executor)
+		if err != nil {
+			return blocked(err)
+		}
+		fresh, err := policy.Export(ctx, absolute, *repository, *revision)
+		if err != nil {
+			return blocked(err)
+		}
+		if fresh.Revision != desired.Revision || fresh.SourceDigest != desired.SourceDigest || fresh.PolicyVersion != desired.PolicyVersion {
+			return blocked(configuration.ErrStale)
+		}
+		if asJSON {
+			err = render.JSON(e.Stdout, "configure", preview, now)
+		} else if preview.Complete {
+			_, err = fmt.Fprintf(e.Stdout, "%s %s observed role %q, needs write grant %t\nexecution authority none\n",
+				preview.Repository, preview.ResourceName, preview.CurrentRole, preview.NeedsChange)
+		} else {
+			_, err = fmt.Fprintf(e.Stdout, "%s %s could not be read (%s)\nexecution authority none\n",
+				preview.Repository, preview.ResourceName, preview.Reason)
+		}
+		if err != nil {
+			fmt.Fprintln(e.Stderr, err)
+			return 1
+		}
+		if !preview.Complete {
+			return 2
+		}
+		return 0
 	}
 	audit, err := configuration.Audit(ctx, client, configuration.Policy{Runner: runner}, absolute, *repository, *revision, now)
 	if audit.Diagnostics != nil {
