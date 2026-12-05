@@ -16,10 +16,18 @@ type Applicability struct {
 }
 
 func (p Policy) WorkflowApplicable(ctx context.Context, workflow []byte, event, ref, defaultRef string) (Applicability, error) {
+	return p.workflowApplicable(ctx, workflow, event, ref, defaultRef, "")
+}
+
+func (p Policy) workflowApplicable(ctx context.Context, workflow []byte, event, ref, defaultRef, baseRef string) (Applicability, error) {
 	if p.Runner == nil {
 		return Applicability{}, ErrUnavailable
 	}
-	r, err := p.Runner.Run(ctx, []string{"workflow-applicable", "--event", event, "--ref", ref, "--default-ref", defaultRef}, workflow)
+	args := []string{"workflow-applicable", "--event", event, "--ref", ref, "--default-ref", defaultRef}
+	if baseRef != "" {
+		args = append(args, "--base-ref", baseRef)
+	}
+	r, err := p.Runner.Run(ctx, args, workflow)
 	if err != nil || (r.ExitCode != 0 && r.ExitCode != 2) {
 		return Applicability{}, ErrUnavailable
 	}
@@ -28,7 +36,7 @@ func (p Policy) WorkflowApplicable(ctx context.Context, workflow []byte, event, 
 		return Applicability{}, err
 	}
 	source := fmt.Sprintf("%x", sha256.Sum256(workflow))
-	expected := map[string]string{"source-sha256": source, "source-revision": "sha256:" + source, "event": event, "ref": ref, "base-ref": "", "default-ref": defaultRef, "paths-sha256": "-"}
+	expected := map[string]string{"source-sha256": source, "source-revision": "sha256:" + source, "event": event, "ref": ref, "base-ref": baseRef, "default-ref": defaultRef, "paths-sha256": "-"}
 	seen := map[string]bool{}
 	result := Applicability{SourceDigest: source}
 	answer := ""

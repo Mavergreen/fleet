@@ -180,3 +180,17 @@ func TestBootstrapPreflightIsExplicitAndReadOnly(t *testing.T) {
 		t.Fatalf("full workflow coverage exit=%d output=%s diagnostics=%s", code, out, diagnostics)
 	}
 }
+
+func TestPullProducerPreflightRequiresExactSelection(t *testing.T) {
+	for _, args := range [][]string{
+		{"--operation", "review", "--pull-request", "42"},
+		{"--operation", "review", "--pull-request", "42", "--expected-head", strings.Repeat("1", 40)},
+		{"--operation", "push", "--pull-request", "42", "--expected-head", strings.Repeat("1", 40), "--check-context", "gate"},
+		{"--operation", "review", "--ref", "refs/heads/other", "--pull-request", "42", "--expected-head", strings.Repeat("1", 40), "--check-context", "gate"},
+	} {
+		e, stdout, stderr := testEnv()
+		if code := Run(append([]string{"preflight", "--repo", "o/product"}, args...), e); code != 2 || stdout.Len() != 0 {
+			t.Fatalf("ambiguous PR producer selection exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+		}
+	}
+}

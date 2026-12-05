@@ -34,6 +34,20 @@ type checkProducerJob struct {
 	WorkflowSHA256 string `json:"workflow_sha256"`
 }
 
+type producerPullSide struct {
+	Ref  string `json:"ref"`
+	SHA  string `json:"sha"`
+	Repo struct {
+		ID int64 `json:"id"`
+	} `json:"repo"`
+}
+
+type producerPullLink struct {
+	Number int              `json:"number"`
+	Head   producerPullSide `json:"head"`
+	Base   producerPullSide `json:"base"`
+}
+
 type producerCheck struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
@@ -232,6 +246,39 @@ func checkProducerJobs(ctx context.Context, c ghapi.Client, p Policy, base, revi
 		strings.ContainsAny(filename, "/\\\x00\r\n") || (!strings.HasSuffix(filename, ".yml") && !strings.HasSuffix(filename, ".yaml")) {
 		return nil, ErrProtocol
 	}
+	jobs, err := readProducerJobs(ctx, c, base, revision, suite, run, checks)
+	if err != nil || len(jobs) == 0 {
+		return nil, err
+	}
+	var file struct {
+		Type     string `json:"type"`
+		Path     string `json:"path"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	endpoint := base + "/contents/.github/workflows/" + url.PathEscape(filename) + "?ref=" + revision
+	if err := c.Get(ctx, endpoint, &file); err != nil {
+		return nil, err
+	}
+	if file.Type != "file" || file.Path != workflow || file.Encoding != "base64" {
+		return nil, ErrProtocol
+	}
+	data, err := base64.StdEncoding.DecodeString(file.Content)
+	if err != nil || len(data) == 0 {
+		return nil, ErrProtocol
+	}
+	result, err := p.WorkflowApplicable(ctx, data, run.Event, "refs/heads/main", "refs/heads/main")
+	if err != nil || !result.Complete || !result.Applies {
+		return nil, err
+	}
+	for i := range jobs {
+		jobs[i].Workflow = workflow
+		jobs[i].WorkflowSHA256 = result.SourceDigest
+	}
+	return jobs, nil
+}
+
+func readProducerJobs(ctx context.Context, c ghapi.Client, base, revision string, suite int64, run producerRun, checks map[int64]producerCheck) ([]checkProducerJob, error) {
 	jobs := []checkProducerJob{}
 	seenJobs := map[int64]bool{}
 	seenChecks := map[int64]bool{}
@@ -258,37 +305,13 @@ func checkProducerJobs(ctx context.Context, c ghapi.Client, p Policy, base, revi
 			seenChecks[checkID] = true
 			jobs = append(jobs, checkProducerJob{
 				Context: check.Name, AppID: check.App.ID, CheckID: checkID, SuiteID: suite,
-				RunID: run.ID, Attempt: run.Attempt, JobID: job.ID, Workflow: workflow,
+				RunID: run.ID, Attempt: run.Attempt, JobID: job.ID,
 			})
 		}
 		return nil
 	})
 	if err != nil || len(jobs) == 0 {
 		return nil, err
-	}
-	var file struct {
-		Type     string `json:"type"`
-		Path     string `json:"path"`
-		Encoding string `json:"encoding"`
-		Content  string `json:"content"`
-	}
-	endpoint = base + "/contents/.github/workflows/" + url.PathEscape(filename) + "?ref=" + revision
-	if err := c.Get(ctx, endpoint, &file); err != nil {
-		return nil, err
-	}
-	if file.Type != "file" || file.Path != workflow || file.Encoding != "base64" {
-		return nil, ErrProtocol
-	}
-	data, err := base64.StdEncoding.DecodeString(file.Content)
-	if err != nil || len(data) == 0 {
-		return nil, ErrProtocol
-	}
-	result, err := p.WorkflowApplicable(ctx, data, run.Event, "refs/heads/main", "refs/heads/main")
-	if err != nil || !result.Complete || !result.Applies {
-		return nil, err
-	}
-	for i := range jobs {
-		jobs[i].WorkflowSHA256 = result.SourceDigest
 	}
 	return jobs, nil
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]]"
+const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME]"
 
 func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("preflight", flag.ContinueOnError)
@@ -21,6 +21,9 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	ref := flags.String("ref", "refs/heads/main", "target branch ref")
 	bootstrapRevision := flags.String("bootstrap-revision", "", "exact revision expected on a first branch")
 	bootstrapWorkflow := flags.String("bootstrap-workflow", "", "workflow path to verify on the first branch")
+	pullNumber := flags.Int("pull-request", 0, "open pull request whose check is being observed")
+	expectedHead := flags.String("expected-head", "", "exact pull request head revision")
+	checkContext := flags.String("check-context", "", "exact check name to attribute to one workflow job")
 	usage := func() int {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, preflightUsage)
 		return 2
@@ -28,14 +31,19 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *repository == "" || (*operation != "setup" && *operation != "push" && *operation != "release" && *operation != "review") {
 		return usage()
 	}
-	bootstrap := false
+	bootstrap, producer := false, false
 	flags.Visit(func(selected *flag.Flag) {
 		switch selected.Name {
 		case "bootstrap-revision", "bootstrap-workflow":
 			bootstrap = true
+		case "pull-request", "expected-head", "check-context":
+			producer = true
 		}
 	})
 	if bootstrap && (*operation != "setup" || *ref == "refs/heads/main" || *bootstrapRevision == "") {
+		return usage()
+	}
+	if producer && (bootstrap || *operation != "review" || *ref != "refs/heads/main" || *pullNumber <= 0 || *expectedHead == "" || *checkContext == "") {
 		return usage()
 	}
 	blocked := func(err error) int { fmt.Fprintf(e.Stderr, "preflight: %v\n", err); return 1 }
@@ -56,6 +64,34 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return blocked(err)
 	}
 	policy := configuration.Policy{Runner: runner}
+	if producer {
+		observed, err := configuration.ObservePullCheckProducer(ctx, client, policy, *repository, *pullNumber, *expectedHead, *checkContext)
+		if err != nil {
+			return blocked(err)
+		}
+		if asJSON {
+			report := struct {
+				ExecutionAuthority string `json:"execution_authority"`
+				configuration.PullCheckProducer
+			}{"none", observed}
+			if err := render.JSON(e.Stdout, "preflight", report, e.Now()); err != nil {
+				return blocked(err)
+			}
+		} else {
+			if _, err := fmt.Fprintf(e.Stdout, "%s %s#%d %s\n%s\nexecution authority none\n", observed.State, observed.Repository, observed.PullNumber, observed.HeadRevision, observed.Reason); err != nil {
+				return blocked(err)
+			}
+			for _, job := range observed.Jobs {
+				if _, err := fmt.Fprintf(e.Stdout, "%s from %s run %d attempt %d job %d\n", job.Context, job.Workflow, job.RunID, job.Attempt, job.JobID); err != nil {
+					return blocked(err)
+				}
+			}
+		}
+		if observed.State != "observed-applicable-job" {
+			return 2
+		}
+		return 0
+	}
 	if bootstrap && *bootstrapWorkflow == "" {
 		coverage, err := configuration.ObserveBootstrapCoverage(ctx, client, policy, *repository, *ref, *bootstrapRevision)
 		if err != nil {

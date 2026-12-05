@@ -118,12 +118,13 @@ jobs:
 				}
 			}
 			selected := scripts
+			needsRegistryHistory := false
 			if self {
 				selected = filepath.Join(root, "scripts")
 				if out, err := exec.Command("/bin/cp", "-pR", scripts, selected).CombinedOutput(); err != nil {
 					t.Fatalf("copy: %v %s", err, out)
 				}
-				copyNativePolicyCheckoutData(t, scripts, root)
+				needsRegistryHistory = copyNativePolicyCheckoutData(t, scripts, root)
 			}
 			git := func(args ...string) {
 				t.Helper()
@@ -133,6 +134,20 @@ jobs:
 				}
 			}
 			git("init", "-q")
+			if needsRegistryHistory {
+				source, err := filepath.EvalSymlinks(filepath.Dir(scripts))
+				if err != nil {
+					t.Fatal(err)
+				}
+				const adoption = "1f102bde3b05be8bdac71853776788b67f596337"
+				actual, err := exec.Command("git", "-C", source, "rev-parse", "--show-toplevel").Output()
+				if err != nil || strings.TrimSpace(string(actual)) != source {
+					t.Skip("self-selected policy fixture requires the Shipyard Git source checkout for registry adoption history")
+				}
+				// Inherit only the real adoption object; keep the fixture worktree and index.
+				git("fetch", "--quiet", "--depth", "1", "--no-tags", source, adoption)
+				git("update-ref", "HEAD", adoption)
+			}
 			git("add", ".")
 			git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
 			// The shim executes this test binary's real CLI worker, with no shell interpolation.
@@ -173,6 +188,9 @@ exec "$FLEET_NATIVE_TEST_BINARY" -test.run=^TestNativeConfigureBridge$ -- "$@"
 			if !strings.Contains(string(output), "identity\tprerequisite\tcheckout") || !strings.Contains(string(output), "result\tingredients-present\tpass") {
 				t.Fatalf("remote audit omitted checkout obligations:\n%s", output)
 			}
+			if needsRegistryHistory && !strings.Contains(string(output), "result\tregistry-no-new-cross\tpass") {
+				t.Fatalf("self-selected policy did not verify actual registry adoption history:\n%s", output)
+			}
 			if strings.Contains(string(output), "native-fixture-token") {
 				t.Fatal("credential value disclosed")
 			}
@@ -187,7 +205,7 @@ exec "$FLEET_NATIVE_TEST_BINARY" -test.run=^TestNativeConfigureBridge$ -- "$@"
 // suites named by its registry and the canonical preset beside its Renovate pin.
 // Installed policy continues to use the external
 // bridge case because its package does not carry the source test tree.
-func copyNativePolicyCheckoutData(t *testing.T, scripts, root string) {
+func copyNativePolicyCheckoutData(t *testing.T, scripts, root string) bool {
 	t.Helper()
 	source := filepath.Dir(scripts)
 	if _, err := os.Stat(filepath.Join(source, "tests")); os.IsNotExist(err) {
@@ -205,10 +223,14 @@ func copyNativePolicyCheckoutData(t *testing.T, scripts, root string) {
 		t.Fatal(err)
 	}
 	copied := make(map[string]bool)
+	needsRegistryHistory := false
 	for _, line := range strings.Split(string(registry), "\n") {
 		fields := strings.Split(line, "\t")
 		if len(fields) != 12 || fields[7] != "implemented" {
 			continue
+		}
+		if fields[0] == "registry-no-new-cross" {
+			needsRegistryHistory = true
 		}
 		path := fields[11]
 		if !fs.ValidPath(path) || !strings.HasPrefix(path, "tests/") {
@@ -220,6 +242,7 @@ func copyNativePolicyCheckoutData(t *testing.T, scripts, root string) {
 		copied[path] = true
 		copyNativePolicyFile(t, source, root, path)
 	}
+	return needsRegistryHistory
 }
 
 func copyNativePolicyFile(t *testing.T, source, root, path string) {

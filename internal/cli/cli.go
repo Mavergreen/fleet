@@ -183,6 +183,7 @@ func runAttention(ctx context.Context, e Env, _ []string, asJSON bool) int {
 	m := ghapi.NewMemo(c)
 	policyScripts := scripts(e)
 	policy := configuration.NewRunPolicy(m, policyScripts)
+	policy.CheckClient = c
 	fs, checked, err := attention.Collect(ctx, m, org, "", retry.NewAttention(m, org, policyScripts, now), now, policy)
 	if err != nil {
 		fmt.Fprintf(e.Stderr, "mavergreen-fleet: %v\n", err)

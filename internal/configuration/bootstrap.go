@@ -83,7 +83,7 @@ func observeBootstrapIdentity(ctx context.Context, c ghapi.Client, base, reposit
 	return out, nil
 }
 
-func bootstrapWorkflowInventory(ctx context.Context, c ghapi.Client, base, revision string) (map[string]string, error) {
+func committedWorkflowInventory(ctx context.Context, c ghapi.Client, base, revision string) (map[string]string, error) {
 	var commit struct {
 		SHA  string `json:"sha"`
 		Tree struct {
@@ -133,7 +133,7 @@ func bootstrapWorkflowInventory(ctx context.Context, c ghapi.Client, base, revis
 	return workflows, nil
 }
 
-func bootstrapWorkflowBlob(ctx context.Context, c ghapi.Client, base, blobSHA string) ([]byte, error) {
+func committedWorkflowBlob(ctx context.Context, c ghapi.Client, base, blobSHA string) ([]byte, error) {
 	if blobSHA == "" {
 		return nil, ErrProtocol
 	}
@@ -243,7 +243,7 @@ func successfulBootstrapJobs(ctx context.Context, c ghapi.Client, base string, r
 }
 
 func observeBootstrapCandidate(ctx context.Context, c ghapi.Client, p Policy, base, branch, defaultRef, blobSHA string, out BootstrapObservation) (BootstrapObservation, bootstrapRun, error) {
-	contents, err := bootstrapWorkflowBlob(ctx, c, base, blobSHA)
+	contents, err := committedWorkflowBlob(ctx, c, base, blobSHA)
 	if err != nil {
 		return out, bootstrapRun{}, fmt.Errorf("bootstrap workflow source unavailable: %w", err)
 	}
@@ -339,7 +339,7 @@ func observeBootstrapCoverage(ctx context.Context, c ghapi.Client, p Policy, rep
 		return coverage, nil
 	}
 
-	sources, err := bootstrapWorkflowInventory(ctx, c, base, revision)
+	sources, err := committedWorkflowInventory(ctx, c, base, revision)
 	if err != nil {
 		return BootstrapCoverage{}, fmt.Errorf("bootstrap workflow inventory unavailable: %w", err)
 	}

@@ -21,6 +21,10 @@ type HeadCoverage interface {
 	HeadCovered(context.Context, string, string, string, string) (bool, error)
 }
 
+type pullCoverage interface {
+	PullCovered(context.Context, string, string, int, string, string) (covered, mergeable bool, err error)
+}
+
 type Retry interface {
 	Retryable(ctx context.Context, pr PR) (pattern string, ok bool, err error)
 	InProgress(ctx context.Context, repo string) ([]model.Finding, error)
@@ -155,12 +159,24 @@ func (rc *repoCollector) pulls() {
 		}
 		pr.Checks, pr.Settled, pr.RedChecks = cs, settled, reds
 		if pr.Checks.State == "green" && len(rc.policies) > 0 {
-			coverage, ok := rc.policies[0].(HeadCoverage)
-			if len(rc.policies) != 1 || !ok {
+			var proven bool
+			if len(rc.policies) != 1 {
 				rc.unread("required checks for "+item(rc.repo, p.Number), errors.New("required-check coverage provider unavailable"))
 				continue
 			}
-			proven, err := coverage.HeadCovered(rc.ctx, rc.org, rc.repo, p.Base.Ref, p.Head.SHA)
+			switch coverage := rc.policies[0].(type) {
+			case pullCoverage:
+				var mergeable bool
+				proven, mergeable, err = coverage.PullCovered(rc.ctx, rc.org, rc.repo, p.Number, p.Base.Ref, p.Head.SHA)
+				if err == nil {
+					pr.Mergeable = &mergeable
+				}
+			case HeadCoverage:
+				proven, err = coverage.HeadCovered(rc.ctx, rc.org, rc.repo, p.Base.Ref, p.Head.SHA)
+			default:
+				rc.unread("required checks for "+item(rc.repo, p.Number), errors.New("required-check coverage provider unavailable"))
+				continue
+			}
 			if err != nil {
 				rc.unreadErr("required checks for "+item(rc.repo, p.Number), err)
 				continue
@@ -179,7 +195,7 @@ func (rc *repoCollector) pulls() {
 			}
 			pr.Retryable, pr.RetryPattern = ok, pattern
 		}
-		if pr.Checks.State == "green" && rc.now.Sub(pr.Checks.Since) > stuckAfter {
+		if pr.Checks.State == "green" && pr.Mergeable == nil && rc.now.Sub(pr.Checks.Since) > stuckAfter {
 			// mergeable is only worth a call when it could appear in a finding
 			ppath := fmt.Sprintf("%s/pulls/%d", rc.base(), pr.Number)
 			var full struct {

@@ -65,7 +65,10 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 		args = append([]string{}, args...)
 		args[2] = r.root
 	case "workflow-applicable":
-		if len(args) != 7 || args[1] != "--event" || args[3] != "--ref" || args[5] != "--default-ref" {
+		if len(args) != 7 && (len(args) != 9 || args[7] != "--base-ref" || args[2] != "pull_request" || !lifecycleRef.MatchString(args[8])) {
+			return RunResult{}, ErrProtocol
+		}
+		if args[1] != "--event" || args[3] != "--ref" || args[5] != "--default-ref" {
 			return RunResult{}, ErrProtocol
 		}
 	case "evaluate", "check-coverage":

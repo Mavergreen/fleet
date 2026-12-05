@@ -22,6 +22,7 @@ type WorkflowQuery interface {
 // decides whether a historical run's event/ref still applies.
 type RunPolicy struct {
 	Client       ghapi.Client
+	CheckClient  ghapi.Client
 	Scripts      string
 	Query        WorkflowQuery
 	Coverage     CheckCoverageQuery

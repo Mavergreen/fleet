@@ -28,14 +28,36 @@ func (p *headCoveragePolicy) HeadCovered(_ context.Context, org, repo, branch, s
 	}
 	return p.pass, p.err
 }
+
+type pullCoveragePolicy struct {
+	*headCoveragePolicy
+	mergeable bool
+	pullCalls int
+}
+
+func (p *pullCoveragePolicy) PullCovered(_ context.Context, org, repo string, number int, branch, sha string) (bool, bool, error) {
+	p.pullCalls++
+	if org != "o" || repo != "r" || number != 1 || branch != "main" || sha != "current" {
+		return false, false, errors.New("lost exact PR context")
+	}
+	return p.pass, p.mergeable, p.err
+}
+
 func TestRequiredContextAbsentIsNotGreen(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		pass bool
-		err  error
-		want string
+		name      string
+		pass      bool
+		err       error
+		want      string
+		pullProof bool
+		mergeable bool
 	}{
-		{"missing required", false, nil, "checks unproven"}, {"read denied", false, errors.New("metadata denied"), "metadata denied"}, {"complete", true, nil, "green, unmerged"},
+		{"missing required", false, nil, "checks unproven", false, false},
+		{"read denied", false, errors.New("metadata denied"), "metadata denied", false, false},
+		{"complete", true, nil, "green, unmerged", false, false},
+		{"newer test merge is not green", false, nil, "checks unproven", true, true},
+		{"verified test merge is green", true, nil, "green, unmerged", true, true},
+		{"current head is green with a conflict", true, nil, "conflict", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +74,9 @@ func TestRequiredContextAbsentIsNotGreen(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/issues"):
 					fmt.Fprint(w, `[]`)
 				case strings.HasSuffix(r.URL.Path, "/pulls/1"):
+					if tc.pullProof {
+						t.Error("a stale generic mergeability read replaced fresh PR evidence")
+					}
 					fmt.Fprint(w, `{"mergeable":true,"head":{"sha":"current"},"base":{"ref":"main"}}`)
 				default:
 					t.Errorf("unexpected read %s", r.URL.String())
@@ -60,9 +85,15 @@ func TestRequiredContextAbsentIsNotGreen(t *testing.T) {
 			}))
 			defer s.Close()
 			p := &headCoveragePolicy{pass: tc.pass, err: tc.err}
-			got := collectRepo(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: s.URL}), "o", "r", "maintainer", NoRetry{}, cnow, p)
-			if p.calls != 1 || len(got.findings) != 1 || !strings.Contains(got.findings[0].Why, tc.want) {
-				t.Fatalf("coverage bypassed: calls%d %+v", p.calls, got.findings)
+			pull := &pullCoveragePolicy{headCoveragePolicy: p, mergeable: tc.mergeable}
+			var selected RunApplicability = p
+			if tc.pullProof {
+				selected = pull
+			}
+			got := collectRepo(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: s.URL}), "o", "r", "maintainer", NoRetry{}, cnow, selected)
+			if p.calls+pull.pullCalls != 1 || (pull.pullCalls == 1) != tc.pullProof ||
+				len(got.findings) != 1 || !strings.Contains(got.findings[0].Why+" "+got.findings[0].Fix, tc.want) {
+				t.Fatalf("coverage bypassed: head %d pull %d %+v", p.calls, pull.pullCalls, got.findings)
 			}
 		})
 	}
