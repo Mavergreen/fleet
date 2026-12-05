@@ -193,8 +193,8 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			_, err = fmt.Fprintf(e.Stdout, "%s %s observed role %q, needs write grant %t\nexecution authority none\n",
 				preview.Repository, preview.ResourceName, preview.CurrentRole, preview.NeedsChange)
 		} else {
-			_, err = fmt.Fprintf(e.Stdout, "%s %s could not be read (%s)\nexecution authority none\n",
-				preview.Repository, preview.ResourceName, preview.Reason)
+			_, err = fmt.Fprintf(e.Stdout, "%s %s could not be read at %s (%s)\nexecution authority none\n",
+				preview.Repository, preview.ResourceName, preview.ObservationStage, preview.Reason)
 		}
 		if err != nil {
 			fmt.Fprintln(e.Stderr, err)

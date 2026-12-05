@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Mavergreen/fleet/internal/configuration/browser"
@@ -47,6 +48,7 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 			t.Fatalf("git: %s %v", data, err)
 		}
 	}
+	var packageDenied atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("preview attempted a provider write: %s %s", r.Method, r.URL)
@@ -60,6 +62,11 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		case "/repos/Mavergreen/widget":
 			fmt.Fprint(w, `{"id":42,"full_name":"Mavergreen/widget","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
 		case "/orgs/Mavergreen/packages/container/mavericks-vm-images":
+			if packageDenied.Load() {
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"message":"Requires authentication"}`)
+				return
+			}
 			fmt.Fprint(w, `{"id":38,"name":"mavericks-vm-images","package_type":"container","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
 		default:
 			t.Errorf("unexpected provider call: %s", r.URL)
@@ -103,6 +110,24 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		if !strings.Contains(out.String(), value) {
 			t.Fatalf("missing %s: %s", value, out)
 		}
+	}
+	out.Reset()
+	packageDenied.Store(true)
+	marker := filepath.Join(base, "unexpected-browser-launch")
+	sentinel := "#!/bin/sh\n: > '" + strings.ReplaceAll(marker, "'", "'\\''") + "'\nexit 99\n"
+	if err := os.WriteFile(worker, []byte(sentinel), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run(args, e); code != 2 {
+		t.Fatalf("blocked preview exit %d: %s\n%s", code, out, errs)
+	}
+	for _, value := range []string{`"observation_stage": "package-metadata"`, `"observation_status": "denied"`, `"provider_http_status": 401`, `"reason": "authentication-required"`, `"execution_authority": "none"`, `"complete": false`, `"needs_change": false`} {
+		if !strings.Contains(out.String(), value) {
+			t.Fatalf("missing %s from blocked preview: %s", value, out)
+		}
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("unreadable package launched the browser: %v", err)
 	}
 	out.Reset()
 	if code := Run(append(args, "--apply"), e); code != 2 || out.Len() != 0 {

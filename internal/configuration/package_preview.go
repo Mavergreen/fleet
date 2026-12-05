@@ -16,20 +16,23 @@ type PackageGrantObserver interface {
 }
 
 type PackageGrantPreview struct {
-	ExecutionAuthority string `json:"execution_authority"`
-	Repository         string `json:"repository"`
-	RepositoryID       int64  `json:"repository_id"`
-	OrganizationID     int64  `json:"organization_id"`
-	ResourceName       string `json:"resource_name"`
-	ResourceID         int64  `json:"resource_id"`
-	Actor              string `json:"actor"`
-	ActorID            int64  `json:"actor_id"`
-	SourceRevision     string `json:"source_revision"`
-	SourceDigest       string `json:"source_digest"`
-	CurrentRole        string `json:"current_role"`
-	Complete           bool   `json:"complete"`
-	NeedsChange        bool   `json:"needs_change"`
-	Reason             string `json:"reason,omitempty"`
+	ExecutionAuthority string            `json:"execution_authority"`
+	Repository         string            `json:"repository"`
+	RepositoryID       int64             `json:"repository_id"`
+	OrganizationID     int64             `json:"organization_id"`
+	ResourceName       string            `json:"resource_name"`
+	ResourceID         int64             `json:"resource_id"`
+	Actor              string            `json:"actor"`
+	ActorID            int64             `json:"actor_id"`
+	SourceRevision     string            `json:"source_revision"`
+	SourceDigest       string            `json:"source_digest"`
+	CurrentRole        string            `json:"current_role"`
+	Complete           bool              `json:"complete"`
+	NeedsChange        bool              `json:"needs_change"`
+	Reason             string            `json:"reason,omitempty"`
+	ObservationStage   string            `json:"observation_stage"`
+	ObservationStatus  ObservationStatus `json:"observation_status"`
+	ProviderHTTPStatus int               `json:"provider_http_status,omitempty"`
 }
 
 type packageAccount struct {
@@ -66,25 +69,54 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 	if !strings.EqualFold(owner, "Mavergreen") {
 		return PackageGrantPreview{}, ErrProtocol
 	}
+	report := PackageGrantPreview{
+		ExecutionAuthority: "none", Repository: d.Repository, ResourceName: name,
+		SourceRevision: d.Revision, SourceDigest: d.SourceDigest,
+	}
+	unread := func(stage string, err error) (PackageGrantPreview, error) {
+		if ctx.Err() != nil {
+			return PackageGrantPreview{}, ctx.Err()
+		}
+		report.ObservationStage = stage
+		report.ObservationStatus = readStatus(err)
+		report.Reason = "provider-resource-unreadable"
+		var response *ghapi.HTTPError
+		if errors.As(err, &response) {
+			report.ProviderHTTPStatus = response.Status
+			switch {
+			case response.Status == 401:
+				report.Reason = "authentication-required"
+			case response.Status == 403:
+				report.Reason = "permission-denied"
+			case response.Status == 429:
+				report.Reason = "provider-rate-limited"
+			case response.Status >= 500:
+				report.Reason = "provider-unavailable"
+			}
+		}
+		return report, nil
+	}
 	var actor packageAccount
 	if err := c.Get(ctx, "/user", &actor); err != nil {
-		return PackageGrantPreview{}, err
+		return unread("actor", err)
 	}
 	if actor.ID <= 0 || actor.Type != "User" || !contributorLogin.MatchString(actor.Login) {
 		return PackageGrantPreview{}, ErrProtocol
 	}
+	report.Actor, report.ActorID = actor.Login, actor.ID
 	var repo struct {
 		ID    int64          `json:"id"`
 		Name  string         `json:"full_name"`
 		Owner packageAccount `json:"owner"`
 	}
 	if err := c.Get(ctx, "/repos/"+d.Repository, &repo); err != nil {
-		return PackageGrantPreview{}, err
+		return unread("repository", err)
 	}
 	if repo.ID <= 0 || !strings.EqualFold(repo.Name, d.Repository) || repo.Owner.ID <= 0 ||
 		!strings.EqualFold(repo.Owner.Login, owner) || repo.Owner.Type != "Organization" {
 		return PackageGrantPreview{}, ErrProtocol
 	}
+	report.Repository, report.RepositoryID, report.OrganizationID = repo.Name, repo.ID, repo.Owner.ID
 	var resource struct {
 		ID    int64          `json:"id"`
 		Name  string         `json:"name"`
@@ -92,7 +124,7 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		Owner packageAccount `json:"owner"`
 	}
 	if err := c.Get(ctx, "/orgs/"+repo.Owner.Login+"/packages/container/"+name, &resource); err != nil {
-		return PackageGrantPreview{}, err
+		return unread("package-metadata", err)
 	}
 	if resource.ID <= 0 || resource.Name != name || resource.Type != "container" ||
 		resource.Owner.ID != repo.Owner.ID || !strings.EqualFold(resource.Owner.Login, repo.Owner.Login) ||
@@ -111,10 +143,12 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 	if err != nil {
 		return PackageGrantPreview{}, err
 	}
-	return PackageGrantPreview{
-		ExecutionAuthority: "none", Repository: repo.Name, RepositoryID: repo.ID, OrganizationID: repo.Owner.ID,
-		ResourceName: resource.Name, ResourceID: resource.ID, Actor: actor.Login, ActorID: actor.ID,
-		SourceRevision: d.Revision, SourceDigest: d.SourceDigest,
-		CurrentRole: preview.CurrentRole, Complete: preview.Complete, NeedsChange: preview.NeedsChange, Reason: preview.Reason,
-	}, nil
+	report.ResourceID = resource.ID
+	report.ObservationStage, report.ObservationStatus = "browser-settings", CannotRead
+	report.Complete, report.Reason = preview.Complete, preview.Reason
+	if preview.Complete {
+		report.ObservationStatus = Observed
+		report.CurrentRole, report.NeedsChange = preview.CurrentRole, preview.NeedsChange
+	}
+	return report, nil
 }

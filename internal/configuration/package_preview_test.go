@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mavergreen/fleet/internal/configuration/browser"
 	"github.com/Mavergreen/fleet/internal/ghapi"
@@ -20,7 +21,22 @@ func (f packagePreviewObserver) PreviewPackageAccess(ctx context.Context, a brow
 
 func TestDeclaredPackagePreviewBindsProviderIdentitiesAndSource(t *testing.T) {
 	repo, revision, digest := "Mavergreen/widget", strings.Repeat("a", 40), strings.Repeat("b", 64)
-	for _, mode := range []string{"complete", "wrong owner", "undeclared", "omitted browser"} {
+	for _, tc := range []struct {
+		name, path, stage, reason string
+		code                      int
+		status                    ObservationStatus
+	}{
+		{name: "complete"},
+		{name: "wrong owner"},
+		{name: "undeclared"},
+		{name: "omitted browser"},
+		{name: "actor authentication", path: "/user", stage: "actor", reason: "authentication-required", code: 401, status: Denied},
+		{name: "repository permission", path: "/repos/Mavergreen/widget", stage: "repository", reason: "permission-denied", code: 403, status: Denied},
+		{name: "package authentication", path: "/orgs/Mavergreen/packages/container/mavericks-vm-images", stage: "package-metadata", reason: "authentication-required", code: 401, status: Denied},
+		{name: "ambiguous package not found", path: "/orgs/Mavergreen/packages/container/mavericks-vm-images", stage: "package-metadata", reason: "provider-resource-unreadable", code: 404, status: CannotRead},
+		{name: "package rate limit", path: "/orgs/Mavergreen/packages/container/mavericks-vm-images", stage: "package-metadata", reason: "provider-rate-limited", code: 429, status: Transient},
+	} {
+		mode := tc.name
 		t.Run(mode, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if mode == "undeclared" || mode == "omitted browser" {
@@ -32,6 +48,11 @@ func TestDeclaredPackagePreviewBindsProviderIdentitiesAndSource(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == tc.path {
+					w.WriteHeader(tc.code)
+					fmt.Fprint(w, `{"message":"potentially sensitive provider response"}`)
+					return
+				}
 				switch r.URL.Path {
 				case "/user":
 					fmt.Fprint(w, `{"id":13,"login":"reviewer","type":"User"}`)
@@ -67,11 +88,20 @@ func TestDeclaredPackagePreviewBindsProviderIdentitiesAndSource(t *testing.T) {
 			if mode == "omitted browser" {
 				observer = nil
 			}
-			report, err := PreviewDeclaredPackageAccess(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}), d, observer)
+			report, err := PreviewDeclaredPackageAccess(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL, Sleep: func(time.Duration) {}}), d, observer)
 			if mode == "complete" {
 				if err != nil || !called || report.ExecutionAuthority != "none" || !report.Complete ||
 					report.CurrentRole != "read" || !report.NeedsChange || report.ResourceID != 38 {
 					t.Fatalf("invalid preview: %+v %v", report, err)
+				}
+			} else if tc.code != 0 {
+				if err != nil || called || report.Complete || report.NeedsChange || report.CurrentRole != "" ||
+					report.ResourceID != 0 || report.ExecutionAuthority != "none" ||
+					report.Repository != repo || report.ResourceName != "mavericks-vm-images" ||
+					report.ObservationStage != tc.stage || report.ObservationStatus != tc.status ||
+					report.ProviderHTTPStatus != tc.code || report.Reason != tc.reason ||
+					report.SourceRevision != revision || report.SourceDigest != digest {
+					t.Fatalf("unreadable resource was not reported as scoped no-authority metadata: %+v %v", report, err)
 				}
 			} else if called || report.Complete || err == nil {
 				t.Fatalf("preview accepted invalid source or owner: %+v %v", report, err)
