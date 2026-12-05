@@ -14,10 +14,13 @@
       typeof fleetExpectedActor.login !== 'string' || !fleetExpectedActor.login) {
     result.state = 'expected-actor-required'; return JSON.stringify(result);
   }
-  const login = document.querySelector('meta[name="user-login"]');
-  const actor = document.querySelector('meta[name="octolytics-actor-id"]');
-  result.actor.login = login ? String(login.content || '') : '';
-  const actorText = actor ? String(actor.content || '') : '';
+  const logins = document.querySelectorAll('meta[name="user-login"]');
+  const actors = document.querySelectorAll('meta[name="octolytics-actor-id"]');
+  if (logins.length !== 1 || actors.length !== 1) {
+    result.state = 'actor-unavailable'; return JSON.stringify(result);
+  }
+  result.actor.login = String(logins[0].content || '');
+  const actorText = String(actors[0].content || '');
   result.actor.id = /^[1-9][0-9]*$/.test(actorText) ? Number(actorText) : 0;
   if (!Number.isSafeInteger(result.actor.id) || result.actor.id === 0) {
     result.state = 'actor-unavailable'; return JSON.stringify(result);

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -115,12 +115,15 @@ export async function observePackageInspection(parsed, inspect) {
 }
 
 function inspectPackage(actor) {
-  if (process.platform !== 'darwin') return null;
-  const work = mkdtempSync(join(tmpdir(), 'fleet-package-inspection-'));
+  const home = process.env.HOME;
+  if (process.platform !== 'darwin' || !home || !isAbsolute(home)) return null;
+  let work;
   try {
+    work = mkdtempSync(join(tmpdir(), 'fleet-package-inspection-'));
     const report = join(work, 'page.jsonl');
     const result = spawnSync('/bin/sh', [inspector, '--surface', 'package',
       '--actor-login', actor.login, '--actor-id', String(actor.id), '--out', report], {
+      env: { HOME: home, PATH: '/usr/bin:/bin', LC_ALL: 'C', TMPDIR: work },
       stdio: 'ignore',
       timeout: 110000,
     });
@@ -133,7 +136,7 @@ function inspectPackage(actor) {
   } catch {
     return null;
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    if (work) rmSync(work, { recursive: true, force: true });
   }
 }
 

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 const source = readFileSync(new URL('../inspect-page.js', import.meta.url), 'utf8');
-function fixture({ login='schmonz', actor='115089', path='/orgs/Mavergreen/packages/container/mavericks-vm-images/settings' }={}) {
+function fixture({ login='schmonz', actor='115089', duplicateActor=false, path='/orgs/Mavergreen/packages/container/mavericks-vm-images/settings' }={}) {
  const controls = [
   element('BUTTON', { id:'grant-access', 'aria-label':'Add repository' }, 'Add repository'),
   element('A', { href:'/Mavergreen/shipyard?token=must-not-escape' }, 'shipyard'),
@@ -12,9 +12,13 @@ function fixture({ login='schmonz', actor='115089', path='/orgs/Mavergreen/packa
   element('INPUT', { type:'checkbox', id:'repo-17', name:'repository_ids[]' }, ''),
  ];
  const main = { querySelectorAll(selector) { return selector.startsWith('h1') ? [element('H1', {}, 'Manage Actions access')] : controls; } };
- const document = { readyState:'complete', title:'Package settings', querySelector(selector) {
-  if (selector==='meta[name="user-login"]') return { content:login };
-  if (selector==='meta[name="octolytics-actor-id"]') return { content:actor };
+ const document = { readyState:'complete', title:'Package settings', querySelectorAll(selector) {
+  if (selector==='meta[name="user-login"]') return [{ content:login }];
+  if (selector==='meta[name="octolytics-actor-id"]') {
+   return duplicateActor ? [{ content:actor }, { content:'42' }] : [{ content:actor }];
+  }
+  return [];
+ }, querySelector(selector) {
   if (selector==='main') { assert.equal(login,'schmonz','wrong actor must stop before reading page controls');return main; }
   return null;
  }};
@@ -41,4 +45,11 @@ test('missing actor identity cannot produce a complete inspection',()=>{
 test('operator identity must be supplied rather than inferred from the page',()=>{
  const context=fixture();delete context.fleetExpectedActor;
  const result=inspect(context);assert.equal(result.complete,false);assert.equal(result.controls.length,0);
+});
+
+test('duplicate account metadata cannot attest the browser actor',()=>{
+ const result=inspect(fixture({duplicateActor:true}));
+ assert.equal(result.state,'actor-unavailable');
+ assert.equal(result.controls.length,0);
+ assert.equal(result.actor.id,0);
 });
