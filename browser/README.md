@@ -21,5 +21,8 @@ authentication and browser consent in their existing session.
 
 `node --test browser/test/inspection.test.mjs` verifies the inspector's data
 boundaries without a browser or external JavaScript dependencies. The Go broker
-suite uses fake local workers. Real GitHub locators and a named authorized live
+suite uses fake local workers. Its package preview uses an actor-, package- and
+source-bound observation. Readback requires a fresh observation of the scoped
+write grant and preservation of the previously observed unrelated roles.
+Real GitHub locators and a named authorized live
 repair/readback pilot remain prerequisites for a production settings adapter.

@@ -65,6 +65,36 @@ func TestExecutorHelperProcess(t *testing.T) {
 	wire, _ := json.Marshal(request)
 	sum := fmt.Sprintf("%x", sha256.Sum256(wire))
 	reply := Reply{Schema: Schema, RequestID: request.ID, RequestDigest: sum, Actor: request.Actor, Target: request.Target, Complete: true, State: "observed", Observation: &Observation{Grants: []Grant{{RepositoryID: request.Target.RepositoryID, Role: "write"}}, SampledAt: request.CreatedAt.Add(time.Second)}}
+	if strings.HasPrefix(mode, "package-") {
+		if request.Mode != "observe" || request.Target.Kind != "package-actions" {
+			os.Exit(28)
+		}
+		reply.Observation.Grants = append(reply.Observation.Grants, Grant{RepositoryID: 99, Role: "admin"})
+		switch mode {
+		case "package-read":
+			reply.Observation.Grants[0].Role = "read"
+		case "package-missing":
+			reply.Observation.Grants = reply.Observation.Grants[1:]
+		case "package-admin":
+			reply.Observation.Grants[0].Role = "admin"
+		case "package-bad-actor":
+			reply.Actor.ID++
+		case "package-bad-resource":
+			reply.Target.ResourceID++
+		case "package-lost-grant":
+			reply.Observation.Grants = reply.Observation.Grants[:1]
+		case "package-changed-role":
+			reply.Observation.Grants[1].Role = "read"
+		case "package-extra-grant":
+			reply.Observation.Grants = append(reply.Observation.Grants, Grant{RepositoryID: 100, Role: "write"})
+		case "package-needs-sso":
+			reply.Complete = false
+			reply.NeedsInteraction = true
+			reply.State = "needs-interaction"
+			reply.Reason = "sso-required"
+			reply.Observation = nil
+		}
+	}
 	if mode == "uncertain" {
 		reply.Complete = false
 		reply.State = "uncertain"
