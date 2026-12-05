@@ -159,6 +159,14 @@ and installation identities; changed permissions or identity prevent verified su
 Missing installations, suspension and permission drift require separate remediation.
 Readback verifies eligibility; runtime validity remains a separate obligation.
 A repeated apply does not rewrite a converged setting.
+.Fl -preview-package-access Ar executor
+observes the declared VM package through the explicitly selected executable.
+It is separate from audit, dry-run and apply. The optional
+.Pa browser/observe-package-access.mjs
+worker uses Node and operator-controlled Chrome for exact page and account
+inspection. The worker reports layout availability and leaves the grant
+list blocked until repository identities and roles can be read and verified.
+No browser setting is submitted.
 This command currently requires one explicit repository and its local source checkout.
 .It Cm remediate Op Fl -dry-run
 Retries failures that match a known transient pattern, at most twice each.

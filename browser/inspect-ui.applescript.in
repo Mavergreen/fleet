@@ -15,12 +15,14 @@ on run argv
     repeat 90 times
       if not loading of inspectionTab then
         set actualURL to URL of inspectionTab
-        if actualURL starts with targetURL then
+        if actualURL is targetURL or actualURL is (targetURL & "/") then
           try
             return execute inspectionTab javascript javascriptText
           on error
             return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"browser-automation-denied\",\"controls\":[]}"
           end try
+        else if actualURL is "https://github.com/login" or actualURL starts with "https://github.com/login?" then
+          return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"login-required\",\"controls\":[]}"
         else
           return "{\"schema\":\"fleet-browser-inspection/v1\",\"complete\":false,\"state\":\"needs-interaction\",\"reason\":\"authentication-or-navigation-required\",\"controls\":[]}"
         end if
