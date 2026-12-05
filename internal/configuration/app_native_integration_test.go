@@ -26,7 +26,19 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".github", "workflows"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	workflow := "on:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@fixture\n        with:\n          private-key: ${{ secrets.PINS_BOT_PRIVATE_KEY }}\n          app-id: ${{ vars.PINS_BOT_APP_ID }}\n"
+	workflow := `on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@fixture
+        with:
+          private-key: ${{ secrets.PINS_BOT_PRIVATE_KEY }}
+          app-id: ${{ vars.PINS_BOT_APP_ID }}
+      - uses: Mavergreen/mavericks-vm@v1
+`
 	if err := os.WriteFile(filepath.Join(root, ".github", "workflows", "ci.yml"), []byte(workflow), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,10 +100,17 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.Desired.Requirements) != 13 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
+	if len(audit.Desired.Requirements) != 14 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
 		t.Fatalf("native App intent or full requirements lost: %+v", audit.Evaluation)
 	}
-	blocked, auditInapplicable, appFail := false, false, false
+	packageDeclared := false
+	for _, requirement := range audit.Desired.Requirements {
+		if requirement.Rule == "github-package-access" && requirement.Desired == "mavericks-vm-images:write" &&
+			requirement.Subject == testRepo && requirement.Revision == revision {
+			packageDeclared = true
+		}
+	}
+	blocked, auditInapplicable, appFail, packageBlocked := false, false, false, false
 	for _, v := range audit.Evaluation.Verdicts {
 		if v.Rule == "github-required-checks" && v.Status == "blocked" {
 			if !strings.Contains(v.Observed, `"state":"no-check-runs"`) {
@@ -105,8 +124,11 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 		if v.Rule == "github-app-access" && v.Status == "fail" {
 			appFail = true
 		}
+		if v.Rule == "github-package-access" && v.Status == "blocked" {
+			packageBlocked = true
+		}
 	}
-	if !blocked || !auditInapplicable || !appFail {
+	if !blocked || !auditInapplicable || !appFail || !packageDeclared || !packageBlocked {
 		t.Fatalf("native domain outcomes lost: %+v", audit.Evaluation.Verdicts)
 	}
 	plan, err := audit.Plan()
