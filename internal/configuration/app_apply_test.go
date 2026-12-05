@@ -52,13 +52,14 @@ func (appGrantIssuer) Run(_ context.Context, args []string, input []byte) (RunRe
 }
 
 func TestApplyAppGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
-	for _, mode := range []string{"success", "already converged", "lost reply", "denied", "ignored write", "readback denied", "installation changed before apply", "app changed before apply", "installation changed during write", "permissions changed during write", "installation changed and already selected", "app changed and already selected", "permissions changed and already selected", "missing resource binding", "suspended"} {
+	for _, mode := range []string{"success", "already converged", "lost reply", "denied", "ignored write", "readback denied", "partial selection before apply", "partial selection readback", "installation changed before apply", "app changed before apply", "installation changed during write", "permissions changed during write", "installation changed and already selected", "app changed and already selected", "permissions changed and already selected", "missing resource binding", "suspended"} {
 		t.Run(mode, func(t *testing.T) {
 			var mu sync.Mutex
 			selected := map[int64]bool{8: true}
 			writes := 0
 			installation, appID := int64(23), int64(42)
 			extraPermission := false
+			partialSelection := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -118,7 +119,7 @@ func TestApplyAppGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 					if extraPermission {
 						permissions["issues"] = "write"
 					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{
+					_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "installations": []any{map[string]any{
 						"id": installation, "app_id": appID, "app_slug": "mavergreen-pins-bot",
 						"account":   map[string]any{"id": 9, "login": "Mavergreen", "type": "Organization"},
 						"target_id": 9, "target_type": "Organization", "repository_selection": "selected",
@@ -129,13 +130,20 @@ func TestApplyAppGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 					for _, id := range []int64{8, 99, 123} {
 						if selected[id] {
 							name := "Mavergreen/other"
+							if id == 99 {
+								name = "Mavergreen/concurrent"
+							}
 							if id == 123 {
 								name = testRepo
 							}
 							repos = append(repos, map[string]any{"id": id, "full_name": name})
 						}
 					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"repositories": repos})
+					total := len(repos)
+					if partialSelection || (mode == "partial selection readback" && writes > 0) {
+						total++
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"total_count": total, "repositories": repos})
 				default:
 					t.Errorf("unexpected read %s", r.URL.Path)
 					w.WriteHeader(404)
@@ -166,6 +174,8 @@ func TestApplyAppGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 				selected[123] = true
 			case "installation changed before apply":
 				installation = 24
+			case "partial selection before apply":
+				partialSelection = true
 			case "app changed before apply":
 				appID = 43
 			case "installation changed and already selected":

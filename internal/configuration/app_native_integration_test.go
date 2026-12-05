@@ -69,9 +69,9 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 		case "/repos/" + testRepo + "/rules/branches/main":
 			fmt.Fprint(w, "[]")
 		case "/orgs/Mavergreen/installations":
-			fmt.Fprint(w, "{\"installations\":[{\"id\":23,\"app_id\":42,\"app_slug\":\"mavergreen-pins-bot\",\"account\":{\"id\":9,\"login\":\"Mavergreen\",\"type\":\"Organization\"},\"target_id\":9,\"target_type\":\"Organization\",\"repository_selection\":\"selected\",\"permissions\":{\"contents\":\"write\",\"metadata\":\"read\"},\"suspended_at\":null}]}")
+			fmt.Fprint(w, "{\"total_count\":1,\"installations\":[{\"id\":23,\"app_id\":42,\"app_slug\":\"mavergreen-pins-bot\",\"account\":{\"id\":9,\"login\":\"Mavergreen\",\"type\":\"Organization\"},\"target_id\":9,\"target_type\":\"Organization\",\"repository_selection\":\"selected\",\"permissions\":{\"contents\":\"write\",\"metadata\":\"read\"},\"suspended_at\":null}]}")
 		case "/user/installations/23/repositories":
-			fmt.Fprint(w, "{\"repositories\":[]}")
+			fmt.Fprint(w, "{\"total_count\":0,\"repositories\":[]}")
 		default:
 			t.Errorf("unexpected API %s", r.URL.Path)
 			http.NotFound(w, r)

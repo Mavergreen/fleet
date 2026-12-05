@@ -143,8 +143,8 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 		case "github-app-access":
 			if repoErr != nil {
 				o.Status = readStatus(repoErr)
-			} else if repository.ID > 0 {
-				o.Status, o.Value, o.Locator = observeAppAccess(ctx, c, d.Repository, repository.ID, r.Desired, principal.TokenKind)
+			} else if repository.ID > 0 && r.Subject == d.Repository && strings.EqualFold(repository.FullName, d.Repository) {
+				o.Status, o.Value, o.Locator = observeAppAccess(ctx, counted, d.Repository, repository.ID, r.Desired, principal.TokenKind)
 			}
 		case "github-package-access":
 			// Package Actions access remains a separate UI-only capability.

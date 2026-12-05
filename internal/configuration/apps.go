@@ -51,14 +51,16 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 		return CannotRead, "", location
 	}
 	var found *appInstallation
-	err := ghapi.GetPagedCollection(ctx, c, location+"?per_page=100", "installations", func(raw json.RawMessage) error {
+	seenInstallations := map[int64]bool{}
+	_, err := ghapi.GetCountedCollection(ctx, c, location+"?per_page=100", "installations", func(raw json.RawMessage) error {
 		var v appInstallation
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return err
 		}
-		if v.ID <= 0 || v.AppID <= 0 || v.Slug == "" {
+		if v.ID <= 0 || v.AppID <= 0 || !appSlug.MatchString(v.Slug) || seenInstallations[v.ID] {
 			return ErrProtocol
 		}
+		seenInstallations[v.ID] = true
 		if v.Slug != slug {
 			return nil
 		}
@@ -97,7 +99,8 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 		case "oauth", "classic-pat", "fine-grained-pat":
 			return UnsupportedToken, "", location
 		}
-		err = ghapi.GetPagedCollection(ctx, c, location+"?per_page=100", "repositories", func(raw json.RawMessage) error {
+		seenIDs, seenNames := map[int64]bool{}, map[string]bool{}
+		_, err = ghapi.GetCountedCollection(ctx, c, location+"?per_page=100", "repositories", func(raw json.RawMessage) error {
 			var v struct {
 				ID       int64  `json:"id"`
 				FullName string `json:"full_name"`
@@ -105,13 +108,17 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 			if err := json.Unmarshal(raw, &v); err != nil {
 				return err
 			}
-			if v.ID <= 0 || v.FullName == "" {
+			name := strings.ToLower(v.FullName)
+			repoOwner, _, _ := strings.Cut(v.FullName, "/")
+			if v.ID <= 0 || !validRepository(v.FullName) || !strings.EqualFold(repoOwner, owner) || seenIDs[v.ID] || seenNames[name] {
 				return ErrProtocol
 			}
-			if v.ID == id {
-				if !strings.EqualFold(v.FullName, repository) || facts.Selected {
-					return ErrProtocol
-				}
+			seenIDs[v.ID], seenNames[name] = true, true
+			sameID, sameName := v.ID == id, strings.EqualFold(v.FullName, repository)
+			if sameID != sameName {
+				return ErrProtocol
+			}
+			if sameID {
 				facts.Selected = true
 			}
 			return nil

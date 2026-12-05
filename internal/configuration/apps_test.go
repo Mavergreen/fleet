@@ -22,7 +22,12 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 		{"all", "all", "oauth", Observed, true},
 		{"suspended", "all", "oauth", Observed, true},
 		{"unknown installation envelope", "all", "oauth", CannotRead, false},
+		{"missing installation count", "all", "oauth", CannotRead, false},
+		{"truncated installation inventory", "all", "oauth", CannotRead, false},
 		{"unknown selection envelope", "selected", "unknown", CannotRead, false},
+		{"truncated selection inventory", "selected", "unknown", CannotRead, false},
+		{"duplicate unrelated selection", "selected", "unknown", CannotRead, false},
+		{"wrong ID for repository name", "selected", "unknown", CannotRead, false},
 		{"selected", "selected", "unknown", Observed, true},
 		{"selected absent", "selected", "unknown", Observed, false},
 		{"OAuth endpoint mismatch", "selected", "oauth", UnsupportedToken, false},
@@ -47,7 +52,7 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 				}
 				switch r.URL.Path {
 				case "/repos/o/r":
-					fmt.Fprint(w, `{"id":17,"private":false}`)
+					fmt.Fprint(w, `{"id":17,"full_name":"o/r","private":false}`)
 				case "/orgs/o/installations":
 					if tc.name == "hidden installation endpoint" {
 						w.WriteHeader(404)
@@ -62,7 +67,7 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 						return
 					}
 					if tc.name == "missing installation" {
-						fmt.Fprint(w, `{"installations":[]}`)
+						fmt.Fprint(w, `{"total_count":0,"installations":[]}`)
 						return
 					}
 					if tc.name == "partial installation pages" && r.URL.Query().Get("page") == "2" {
@@ -83,7 +88,14 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 					if tc.name == "missing suspension fact" {
 						suspended = ""
 					}
-					fmt.Fprintf(w, `{"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":%q,"type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, owner, tc.selection, suspended)
+					count := `"total_count":1,`
+					switch tc.name {
+					case "missing installation count":
+						count = ""
+					case "partial installation pages", "truncated installation inventory":
+						count = `"total_count":2,`
+					}
+					fmt.Fprintf(w, `{%s"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":%q,"type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, count, owner, tc.selection, suspended)
 				case "/user/installations/23/repositories":
 					if tc.name == "hidden selection endpoint" {
 						w.WriteHeader(404)
@@ -98,20 +110,29 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 						w.WriteHeader(503)
 						return
 					}
+					if tc.name == "selected absent" {
+						fmt.Fprint(w, `{"total_count":1,"repositories":[{"id":18,"full_name":"o/other"}]}`)
+						return
+					}
+					if tc.name == "truncated selection inventory" {
+						fmt.Fprint(w, `{"total_count":2,"repositories":[{"id":18,"full_name":"o/other"}]}`)
+						return
+					}
 					if r.URL.Query().Get("page") != "2" {
 						w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?per_page=100&page=2>; rel="next"`, r.Host, r.URL.Path))
-						fmt.Fprint(w, `{"repositories":[{"id":18,"full_name":"o/other"}]}`)
+						fmt.Fprint(w, `{"total_count":2,"repositories":[{"id":18,"full_name":"o/other"}]}`)
 						return
 					}
-					if tc.name == "selected absent" {
-						fmt.Fprint(w, `{"repositories":[]}`)
-						return
-					}
-					name := "o/r"
-					if tc.name == "wrong repository identity" {
+					id, name := 17, "o/r"
+					switch tc.name {
+					case "wrong repository identity":
 						name = "o/recreated"
+					case "wrong ID for repository name":
+						id = 19
+					case "duplicate unrelated selection":
+						id, name = 18, "o/other"
 					}
-					fmt.Fprintf(w, `{"repositories":[{"id":17,"full_name":%q}]}`, name)
+					fmt.Fprintf(w, `{"total_count":2,"repositories":[{"id":%d,"full_name":%q}]}`, id, name)
 				default:
 					t.Errorf("unexpected request %s", r.URL.String())
 					w.WriteHeader(404)
@@ -119,7 +140,8 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 			}))
 			defer s.Close()
 			d := Desired{Repository: "o/r", Requirements: []Requirement{{Rule: "app", Subject: "o/r", Capability: "github-app-access", Desired: "mavergreen-pins-bot"}}}
-			got, err := Observe(context.Background(), ghapi.NewMemo(ghapi.New("fixture", ghapi.Options{BaseURL: s.URL, Sleep: func(time.Duration) {}})), d, Principal{Login: "operator", Host: "github.com", TokenKind: tc.kind}, time.Now())
+			client := ghapi.New("fixture", ghapi.Options{BaseURL: s.URL, Sleep: func(time.Duration) {}})
+			got, err := observe(context.Background(), ghapi.NewMemo(client), client, d, Principal{Login: "operator", Host: "github.com", TokenKind: tc.kind}, time.Now())
 			if err != nil || len(got) != 1 || got[0].Status != tc.status {
 				t.Fatalf("%+v %v want%s", got, err, tc.status)
 			}
