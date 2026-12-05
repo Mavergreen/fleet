@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -19,11 +20,14 @@ type ContributorBypassCandidate struct {
 }
 
 type ContributorRuleSource struct {
-	RulesetID        int64                        `json:"ruleset_id"`
-	SourceType       string                       `json:"source_type"`
-	Source           string                       `json:"source"`
-	BypassStatus     ObservationStatus            `json:"bypass_status"`
-	BypassCandidates []ContributorBypassCandidate `json:"bypass_candidates,omitempty"`
+	RulesetID             int64                        `json:"ruleset_id"`
+	SourceType            string                       `json:"source_type"`
+	Source                string                       `json:"source"`
+	BypassStatus          ObservationStatus            `json:"bypass_status"`
+	BypassCandidates      []ContributorBypassCandidate `json:"bypass_candidates,omitempty"`
+	RepositoryReachStatus ObservationStatus            `json:"repository_reach_status"`
+	RepositoryReachKind   string                       `json:"repository_reach_kind,omitempty"`
+	RepositoryIDs         []int64                      `json:"repository_ids,omitempty"`
 }
 
 type ContributorAccess struct {
@@ -199,17 +203,18 @@ func readContributorRules(ctx context.Context, c ghapi.Client, base, repository 
 	out.BranchRules = Observed
 }
 
-func readContributorBypass(ctx context.Context, c ghapi.Client, base string, collaboratorID int64, source *ContributorRuleSource) {
+func readContributorBypass(ctx context.Context, c ghapi.Client, base string, collaboratorID, repositoryID int64, source *ContributorRuleSource) {
 	path := fmt.Sprintf("%s/rulesets/%d?includes_parents=false", base, source.RulesetID)
 	if source.SourceType == "Organization" {
 		path = fmt.Sprintf("/orgs/%s/rulesets/%d", source.Source, source.RulesetID)
 	}
 	var details struct {
-		ID          int64  `json:"id"`
-		SourceType  string `json:"source_type"`
-		Source      string `json:"source"`
-		Target      string `json:"target"`
-		Enforcement string `json:"enforcement"`
+		ID          int64                      `json:"id"`
+		SourceType  string                     `json:"source_type"`
+		Source      string                     `json:"source"`
+		Target      string                     `json:"target"`
+		Enforcement string                     `json:"enforcement"`
+		Conditions  map[string]json.RawMessage `json:"conditions"`
 		Actors      *[]struct {
 			ID   *int64 `json:"actor_id"`
 			Type string `json:"actor_type"`
@@ -218,12 +223,18 @@ func readContributorBypass(ctx context.Context, c ghapi.Client, base string, col
 	}
 	if err := c.Get(ctx, path, &details); err != nil {
 		source.BypassStatus = readStatus(err)
+		source.RepositoryReachStatus = source.BypassStatus
 		return
 	}
 	source.BypassStatus = CannotRead
+	source.RepositoryReachStatus = CannotRead
 	if details.ID != source.RulesetID || details.SourceType != source.SourceType ||
 		!strings.EqualFold(details.Source, source.Source) || details.Target != "branch" ||
-		details.Enforcement != "active" || details.Actors == nil {
+		details.Enforcement != "active" {
+		return
+	}
+	readContributorReach(source, repositoryID, details.Conditions)
+	if details.Actors == nil {
 		return
 	}
 	type actorKey struct {
@@ -261,6 +272,44 @@ func readContributorBypass(ctx context.Context, c ghapi.Client, base string, col
 	source.BypassStatus = Observed
 }
 
+// readContributorReach keeps the exact selected repository or the explicit
+// organization repository-ID selector. Pattern and property filters need
+// separate provider observations to establish their exact repository reach.
+func readContributorReach(source *ContributorRuleSource, repositoryID int64, conditions map[string]json.RawMessage) {
+	if source.SourceType == "Repository" {
+		source.RepositoryReachKind = "repository"
+		source.RepositoryReachStatus = Observed
+		source.RepositoryIDs = []int64{repositoryID}
+		return
+	}
+	if len(conditions) != 2 || len(conditions["ref_name"]) == 0 || len(conditions["repository_id"]) == 0 {
+		return
+	}
+	var refs map[string]json.RawMessage
+	if json.Unmarshal(conditions["ref_name"], &refs) != nil || refs == nil {
+		return
+	}
+	var selector map[string][]int64
+	if json.Unmarshal(conditions["repository_id"], &selector) != nil || len(selector) != 1 {
+		return
+	}
+	ids := selector["repository_ids"]
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			return
+		}
+		seen[id] = true
+	}
+	if !seen[repositoryID] {
+		return
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	source.RepositoryReachKind = "organization-repository-ids"
+	source.RepositoryReachStatus = Observed
+	source.RepositoryIDs = ids
+}
+
 // ObserveContributorAccess reads a collaborator's effective role and current
 // main protection metadata. Neither the role nor an active ruleset identifies
 // an authorization to bypass the gate.
@@ -287,11 +336,20 @@ func ObserveContributorAccess(ctx context.Context, c ghapi.Client, repository, l
 	} else {
 		out.ClassicProtection = Missing
 	}
-	readContributorRules(ctx, c, base, identity.Repository, &out)
-	bypassComplete := true
-	for i := range out.RuleSources {
-		readContributorBypass(ctx, c, base, identity.UserID, &out.RuleSources[i])
-		bypassComplete = bypassComplete && out.RuleSources[i].BypassStatus == Observed
+	readRules := func(view *ContributorAccess) bool {
+		readContributorRules(ctx, c, base, identity.Repository, view)
+		complete := true
+		for i := range view.RuleSources {
+			readContributorBypass(ctx, c, base, identity.UserID, identity.RepositoryID, &view.RuleSources[i])
+			complete = complete && view.RuleSources[i].BypassStatus == Observed
+		}
+		return complete
+	}
+	bypassComplete := readRules(&out)
+	repeated := ContributorAccess{RuleSources: []ContributorRuleSource{}}
+	readRules(&repeated)
+	if repeated.BranchRules != out.BranchRules || !reflect.DeepEqual(repeated.RuleSources, out.RuleSources) {
+		return ContributorAccess{}, fmt.Errorf("branch ruleset scope or bypass changed during observation")
 	}
 	final, err := readContributorIdentity(ctx, c, repository, login)
 	if err != nil {

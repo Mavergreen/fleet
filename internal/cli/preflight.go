@@ -246,8 +246,9 @@ func observeContributorPreflight(ctx context.Context, e Env, root, repository, l
 	if asJSON {
 		report := struct {
 			ExecutionAuthority string `json:"execution_authority"`
+			EvidenceKind       string `json:"ruleset_evidence_kind"`
 			configuration.ContributorAccess
-		}{"none", result}
+		}{"none", "main-ruleset/v1", result}
 		return result, render.JSON(e.Stdout, "preflight", report, e.Now())
 	}
 	if _, err := fmt.Fprintf(e.Stdout, "%s has the %s role on %s\nmain %s, classic protection %s, active rules %s\ndirect push %s\nexecution authority none\n",

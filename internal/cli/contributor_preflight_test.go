@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,17 +23,19 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 		protectionDenied bool
 		roleDrift        bool
 		bypassHidden     bool
+		scopeDrift       bool
 		code             int
 	}{
-		{"write-with-classic-protection", "write", "alice", false, false, false, 0},
-		{"maintain-and-unreadable-classic-protection", "maintain", "alice", true, false, false, 2},
-		{"wrong-user", "write", "bob", false, false, false, 1},
-		{"role-drift", "write", "alice", false, true, false, 1},
-		{"unreadable-ruleset-actors", "maintain", "alice", false, false, true, 2},
+		{"write-with-classic-protection", "write", "alice", false, false, false, false, 0},
+		{"maintain-and-unreadable-classic-protection", "maintain", "alice", true, false, false, false, 2},
+		{"wrong-user", "write", "bob", false, false, false, false, 1},
+		{"role-drift", "write", "alice", false, true, false, false, 1},
+		{"unreadable-ruleset-actors", "maintain", "alice", false, false, true, false, 2},
+		{"organization-selector-drift", "maintain", "alice", false, false, false, true, 1},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			const repo = "/repos/o/product"
-			var roleRequests atomic.Int32
+			var roleRequests, orgRequests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					t.Errorf("collaborator review attempted %s", r.Method)
@@ -62,9 +67,14 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 						{"type":"required_status_checks","ruleset_id":81,"ruleset_source_type":"Repository","ruleset_source":"o/product"}
 					]`)
 				case "/orgs/o/rulesets/75":
-					fmt.Fprint(w, `{"id":75,"source_type":"Organization","source":"o","target":"branch","enforcement":"active",
+					additional := 61
+					if orgRequests.Add(1) > 1 && scenario.scopeDrift {
+						additional = 62
+					}
+					fmt.Fprintf(w, `{"id":75,"source_type":"Organization","source":"o","target":"branch","enforcement":"active",
+						"conditions":{"ref_name":{"include":["refs/heads/main"]},"repository_id":{"repository_ids":[%d,42]}},
 						"bypass_actors":[{"actor_id":9,"actor_type":"User","bypass_mode":"pull_request"},
-							{"actor_id":77,"actor_type":"User","bypass_mode":"always"}]}`)
+							{"actor_id":77,"actor_type":"User","bypass_mode":"always"}]}`, additional)
 				case repo + "/rulesets/81":
 					if scenario.bypassHidden {
 						fmt.Fprint(w, `{"id":81,"source_type":"Repository","source":"o/product","target":"branch","enforcement":"active"}`)
@@ -107,9 +117,39 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 			for _, want := range []string{`"execution_authority": "none"`, `"repo_role": "` + scenario.role + `"`,
 				`"repository_id": 42`, `"collaborator_id": 9`, `"main_revision": "` + revision + `"`,
 				`"source_type": "Organization"`, `"ruleset_id": 75`, `"direct_push": "unproven"`,
+				`"repository_reach_kind": "organization-repository-ids"`, `"repository_ids": [`,
 				`"source_type": "Repository"`, `"ruleset_id": 81`, `"bypass_mode": "pull_request"`} {
 				if !strings.Contains(report, want) {
 					t.Fatalf("missing %s: %s", want, report)
+				}
+			}
+			if program := os.Getenv("SHIPYARD_POLICY_TEST"); program != "" && scenario.name == "write-with-classic-protection" {
+				for _, proof := range []struct {
+					ruleset, actor, mode, ids, verdict string
+					exitCode                           int
+				}{
+					{"Repository:81", "RepositoryRole:23", "always", "42", "pass", 0},
+					{"Organization:75", "User:9", "pull_request", "42,61", "pass", 0},
+					{"Organization:75", "User:9", "always", "42,61", "fail", 1},
+				} {
+					hash := fmt.Sprintf("%x", sha256.Sum256(out.Bytes()))
+					cmd := exec.Command("sh", program, "bypass-report", "--repo", "o/product",
+						"--collaborator", "alice:9", "--expected-main", revision,
+						"--ruleset", proof.ruleset, "--bypass-actor", proof.actor,
+						"--expected-role", "write", "--expected-mode", proof.mode,
+						"--expected-repository-ids", proof.ids, "--readback-sha256", hash)
+					cmd.Stdin = strings.NewReader(report)
+					results, err := cmd.CombinedOutput()
+					code := 0
+					if status, ok := err.(*exec.ExitError); ok {
+						code = status.ExitCode()
+					} else if err != nil {
+						t.Fatal(err)
+					}
+					if code != proof.exitCode || !strings.Contains(string(results), "result\tbypass-mode\t"+proof.verdict+"\t") ||
+						!strings.Contains(string(results), "result\tbypass-scope\tpass\t") {
+						t.Fatalf("ruleset %s: exit=%d want=%d\n%s", proof.ruleset, code, proof.exitCode, results)
+					}
 				}
 			}
 			if strings.Contains(report, `"actor_id": 77`) {
