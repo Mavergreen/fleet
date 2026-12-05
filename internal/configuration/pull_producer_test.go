@@ -39,6 +39,7 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 		{"source excludes pull", "unverified"},
 		{"foreign branch", "unverified"},
 		{"pull advanced", "unverified"},
+		{"pull actor changed", "unverified"},
 		{"protected exact producer", "observed-applicable-job"},
 		{"protected wrong app", "observed-applicable-job"},
 		{"protected branch changed", "observed-applicable-job"},
@@ -83,7 +84,11 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 					if tc.name == "foreign branch" {
 						headRepo = 19
 					}
-					fmt.Fprintf(w, `{"number":42,"state":"open","merged":false,"mergeable":true,"merge_commit_sha":%q,"head":{"sha":%q,"ref":"renovate/pin","repo":{"id":%d}},"base":{"sha":%q,"ref":"main","repo":{"id":17}}}`, merge, headSHA, headRepo, base)
+					author := "renovate[bot]"
+					if tc.name == "pull actor changed" && pullReads > 1 {
+						author = "other[bot]"
+					}
+					fmt.Fprintf(w, `{"number":42,"state":"open","merged":false,"mergeable":true,"merge_commit_sha":%q,"head":{"sha":%q,"ref":"renovate/pin","repo":{"id":%d}},"base":{"sha":%q,"ref":"main","repo":{"id":17}},"user":{"login":%q,"type":"Bot"}}`, merge, headSHA, headRepo, base, author)
 				case prefix + "/git/commits/" + merge:
 					mergeTree := tree
 					if tc.name == "untrusted workflow change" {
@@ -165,6 +170,7 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 			}
 			if tc.state == "observed-applicable-job" {
 				if got.TestMerge != merge || got.BaseRevision != base || got.PullNumber != 42 || len(got.Jobs) != 1 ||
+					got.PullRequestAuthor != "renovate[bot]" || got.PullRequestAuthorType != "Bot" ||
 					got.Jobs[0].JobID != 9 || got.Jobs[0].CheckID != 9 || got.Jobs[0].RunID != 5 || got.Jobs[0].SuiteID != 7 || pullReads != 2 || runReads != 2 {
 					t.Fatalf("incomplete attribution: %+v", got)
 				}

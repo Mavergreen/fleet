@@ -14,19 +14,21 @@ import (
 // applicable PR job. Attempt and classic protection evidence appear when
 // their separate provider observations agree.
 type PullCheckProducer struct {
-	Repository        string                  `json:"repository"`
-	RepositoryID      int64                   `json:"repository_id"`
-	PullNumber        int                     `json:"pull_number"`
-	Context           string                  `json:"context"`
-	HeadRevision      string                  `json:"head_revision"`
-	BaseRevision      string                  `json:"base_revision,omitempty"`
-	TestMerge         string                  `json:"test_merge,omitempty"`
-	State             string                  `json:"state"`
-	Reason            string                  `json:"reason"`
-	Jobs              []checkProducerJob      `json:"jobs"`
-	AttemptEvidence   *PullAttemptEvidence    `json:"attempt_evidence,omitempty"`
-	ClassicProtection *ClassicCheckProtection `json:"classic_protection,omitempty"`
-	ProtectionReason  string                  `json:"protection_reason,omitempty"`
+	Repository            string                  `json:"repository"`
+	RepositoryID          int64                   `json:"repository_id"`
+	PullNumber            int                     `json:"pull_number"`
+	PullRequestAuthor     string                  `json:"pull_request_author,omitempty"`
+	PullRequestAuthorType string                  `json:"pull_request_author_type,omitempty"`
+	Context               string                  `json:"context"`
+	HeadRevision          string                  `json:"head_revision"`
+	BaseRevision          string                  `json:"base_revision,omitempty"`
+	TestMerge             string                  `json:"test_merge,omitempty"`
+	State                 string                  `json:"state"`
+	Reason                string                  `json:"reason"`
+	Jobs                  []checkProducerJob      `json:"jobs"`
+	AttemptEvidence       *PullAttemptEvidence    `json:"attempt_evidence,omitempty"`
+	ClassicProtection     *ClassicCheckProtection `json:"classic_protection,omitempty"`
+	ProtectionReason      string                  `json:"protection_reason,omitempty"`
 }
 
 type referencedWorkflow struct {
@@ -212,6 +214,7 @@ func ObservePullCheckProducer(ctx context.Context, c ghapi.Client, p Policy, rep
 		return PullCheckProducer{}, err
 	}
 	out.BaseRevision, out.TestMerge = pull.base, pull.testMerge
+	out.PullRequestAuthor, out.PullRequestAuthorType = pull.author, pull.authorType
 	if pull.headRepo != metadata.ID || !validLifecycleHead(pull.headRef) || pull.testMerge == "" {
 		out.Reason = "same-repository-pull-test-merge-required"
 		return out, nil

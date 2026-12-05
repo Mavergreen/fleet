@@ -8,12 +8,14 @@ import (
 )
 
 type pullCheckIdentity struct {
-	head      string
-	headRef   string
-	headRepo  int64
-	base      string
-	testMerge string
-	mergeable bool
+	author     string
+	authorType string
+	head       string
+	headRef    string
+	headRepo   int64
+	base       string
+	testMerge  string
+	mergeable  bool
 }
 
 func observePullCheckIdentity(ctx context.Context, c ghapi.Client, repository string, number int, branch, sha string, repositoryID int64) (pullCheckIdentity, error) {
@@ -23,7 +25,11 @@ func observePullCheckIdentity(ctx context.Context, c ghapi.Client, repository st
 		Merged    *bool   `json:"merged"`
 		Mergeable *bool   `json:"mergeable"`
 		TestMerge *string `json:"merge_commit_sha"`
-		Head      struct {
+		User      struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"user"`
+		Head struct {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo struct {
@@ -49,7 +55,10 @@ func observePullCheckIdentity(ctx context.Context, c ghapi.Client, repository st
 	if pull.Mergeable == nil {
 		return pullCheckIdentity{}, fmt.Errorf("pull request test merge is not available yet")
 	}
-	out := pullCheckIdentity{head: sha, headRef: pull.Head.Ref, headRepo: pull.Head.Repo.ID, base: pull.Base.SHA, mergeable: *pull.Mergeable}
+	out := pullCheckIdentity{
+		author: pull.User.Login, authorType: pull.User.Type, head: sha, headRef: pull.Head.Ref,
+		headRepo: pull.Head.Repo.ID, base: pull.Base.SHA, mergeable: *pull.Mergeable,
+	}
 	if out.mergeable {
 		if pull.TestMerge == nil || !commitRevision(*pull.TestMerge) || *pull.TestMerge == sha || *pull.TestMerge == out.base {
 			return pullCheckIdentity{}, ErrProtocol
