@@ -56,6 +56,8 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 				{"number":1,"created_at":"2026-11-01T00:00:00Z","user":{"login":"contributor"},"head":{"sha":%q},"base":{"ref":"main"}},
 				{"number":3,"html_url":"https://github.com/Mavergreen/demo/pull/3","created_at":"2026-11-01T00:00:00Z","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main"}}
 			]`, pullHead, renovateHead)
+		case repository + "/pulls/3":
+			fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/Mavergreen/demo/pull/3","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q,"repo":{"full_name":"Mavergreen/demo"}},"base":{"ref":"main","repo":{"full_name":"Mavergreen/demo"}}}`, renovateHead)
 		case repository + "/commits/" + pullHead + "/check-runs":
 			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
 		case repository + "/commits/" + renovateHead + "/check-runs":
@@ -152,7 +154,10 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 	renovate := findings["demo#3"]
 	if renovate.Kind != model.KindStuckPR || renovate.PullRequestAuthor != "renovate[bot]" ||
 		renovate.Blocker != "failed-current-head-check" || !strings.Contains(renovate.Why, "Verify Swift tarball pins") ||
-		renovate.Fix == "" || pr.Blocker != "" {
+		renovate.Fix == "" || pr.Blocker != "" || pr.BlockerEvidence != nil ||
+		renovate.BlockerEvidence == nil || renovate.BlockerEvidence.Head != renovateHead ||
+		renovate.BlockerEvidence.Base != "main" || renovate.BlockerEvidence.CheckID != 301 ||
+		renovate.BlockerEvidence.CheckName != "Verify Swift tarball pins" || renovate.BlockerEvidence.Conclusion != "failure" {
 		t.Fatalf("incorrectly classified Renovate blockers: %s", out)
 	}
 	if pr.Kind != model.KindStuckPR || pr.Item != "demo#1" || !strings.Contains(pr.Why, "checks unproven") ||

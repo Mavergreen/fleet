@@ -195,7 +195,9 @@ func (rc *repoCollector) pulls() {
 			}
 			pr.Retryable, pr.RetryPattern = ok, pattern
 		}
-		if pr.Checks.State == "green" && pr.Mergeable == nil && rc.now.Sub(pr.Checks.Since) > stuckAfter {
+		canObserveConflict := pr.Checks.State == "green" ||
+			(pr.Checks.State == "unproven" && pr.Author == "renovate[bot]" && validHeadSHA(p.Head.SHA))
+		if canObserveConflict && pr.Mergeable == nil && rc.now.Sub(pr.Checks.Since) > stuckAfter {
 			// mergeable is only worth a call when it could appear in a finding
 			ppath := fmt.Sprintf("%s/pulls/%d", rc.base(), pr.Number)
 			var full struct {
@@ -212,9 +214,77 @@ func (rc *repoCollector) pulls() {
 			}
 		}
 		if f, ok := ClassifyPR(pr, rc.now); ok {
+			if f.PullRequestAuthor == "renovate[bot]" && f.Blocker != "" {
+				if err := rc.bindRenovateBlocker(p, &f, reds); err != nil {
+					rc.unreadErr("pull request changed during blocker collection", err)
+					continue
+				}
+			}
 			rc.res.findings = append(rc.res.findings, f)
 		}
 	}
+}
+
+func validHeadSHA(head string) bool {
+	return len(head) == 40 && strings.Trim(head, "0123456789abcdef") == ""
+}
+
+func (rc *repoCollector) bindRenovateBlocker(p Pull, f *model.Finding, reds []RedCheck) error {
+	head := p.Head.SHA
+	if !validHeadSHA(head) || p.Base.Ref == "" {
+		return nil
+	}
+	evidence := model.BlockerEvidence{Head: head, Base: p.Base.Ref}
+	if f.Blocker != "merge-conflict" {
+		for _, check := range reds {
+			if check.ID <= 0 || check.HeadSHA != head || strings.TrimSpace(check.Name) == "" {
+				continue
+			}
+			switch f.Blocker {
+			case "failed-current-head-check":
+				if check.Conclusion != "failure" && check.Conclusion != "timed_out" {
+					continue
+				}
+			case "workflow-approval-required":
+				if check.Conclusion != "action_required" {
+					continue
+				}
+			default:
+				continue
+			}
+			evidence.CheckID, evidence.CheckName, evidence.Conclusion = check.ID, check.Name, check.Conclusion
+			break
+		}
+		if evidence.CheckID == 0 {
+			return nil
+		}
+	}
+
+	path := fmt.Sprintf("%s/pulls/%d", rc.base(), p.Number)
+	var current struct {
+		Pull
+		Mergeable *bool `json:"mergeable"`
+	}
+	readCurrent := rc.c.Get
+	if reader, ok := rc.c.(interface {
+		GetFresh(context.Context, string, any) error
+	}); ok {
+		readCurrent = reader.GetFresh
+	}
+	if err := readCurrent(rc.ctx, path, &current); err != nil {
+		return &ReadError{path, err}
+	}
+	repository := rc.org + "/" + rc.repo
+	if current.Number != p.Number || current.State != "open" || current.User.Login != p.User.Login ||
+		current.Head.SHA != head || current.Base.Ref != p.Base.Ref || current.HTMLURL != p.HTMLURL ||
+		!strings.EqualFold(current.Base.Repo.FullName, repository) || current.FromFork() {
+		return &ReadError{path, errors.New("pull request identity or head changed during blocker collection")}
+	}
+	if f.Blocker == "merge-conflict" && (current.Mergeable == nil || *current.Mergeable) {
+		return &ReadError{path, errors.New("pull request conflict could not be reconfirmed")}
+	}
+	f.BlockerEvidence = &evidence
+	return nil
 }
 
 type apiIssue struct {

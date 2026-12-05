@@ -60,6 +60,11 @@ func (m *Memo) Get(ctx context.Context, path string, out any) error {
 	return json.Unmarshal(e.body, out)
 }
 
+// GetFresh reads live state without consulting or replacing the memo.
+func (m *Memo) GetFresh(ctx context.Context, path string, out any) error {
+	return m.c.Get(ctx, path, out)
+}
+
 func (m *Memo) GetPaged(ctx context.Context, path string, each func(json.RawMessage) error) error {
 	e := m.entry("PAGED " + path)
 	e.once.Do(func() {

@@ -148,6 +148,9 @@ func HeadChecks(ctx context.Context, c githubReader, org, repo, sha string, crea
 
 // RedCheck is one failed check run or commit status on a head.
 type RedCheck struct {
+	ID           int64
+	HeadSHA      string
+	Conclusion   string
 	Name         string // check run name, or status context
 	CheckSuiteID int64  // 0 for a commit status
 	IsStatus     bool
@@ -157,6 +160,7 @@ type RedCheck struct {
 func HeadChecksDetail(ctx context.Context, c githubReader, org, repo, sha string, created time.Time) (CheckState, *Status, []RedCheck, error) {
 	crPath := fmt.Sprintf("%s/commits/%s/check-runs?per_page=100", base(org, repo), sha)
 	type checkRun struct {
+		ID         int64  `json:"id"`
 		Name       string `json:"name"`
 		HeadSHA    string `json:"head_sha"`
 		CheckSuite struct {
@@ -219,7 +223,10 @@ func HeadChecksDetail(ctx context.Context, c githubReader, org, repo, sha string
 		case "failure", "timed_out", "cancelled", "action_required":
 			red = true
 			approvalOnly = approvalOnly && k.Conclusion == "action_required"
-			reds = append(reds, RedCheck{Name: k.Name, CheckSuiteID: k.CheckSuite.ID})
+			reds = append(reds, RedCheck{
+				ID: k.ID, HeadSHA: k.HeadSHA, Conclusion: k.Conclusion,
+				Name: k.Name, CheckSuiteID: k.CheckSuite.ID,
+			})
 		default:
 			unproven = true
 		}

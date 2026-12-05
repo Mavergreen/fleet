@@ -84,6 +84,9 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 			f.Since = pr.Checks.Since
 			f.Why = "checks unproven, unmerged " + age(d)
 			f.Fix = "verify workflow triggers and required successful checks for the current head"
+			if pr.Author == "renovate[bot]" && pr.Mergeable != nil && !*pr.Mergeable {
+				setMergeConflict(&f)
+			}
 			return f, true
 		}
 	case "red":
@@ -94,6 +97,7 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 		f.Since = pr.Checks.Since
 		switch {
 		case pr.Checks.NeedsApproval:
+			f.Blocker = "workflow-approval-required"
 			f.Why = "red " + age(d) + ", waiting for someone to approve the workflow run"
 			f.Fix = "approve the workflow run"
 		case retryable:
@@ -115,9 +119,7 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 			f.Why = "green, unmerged " + age(d)
 			switch {
 			case pr.Mergeable != nil && !*pr.Mergeable:
-				f.Blocker = "merge-conflict"
-				f.Why += "; merge conflict"
-				f.Fix = "resolve the merge conflict against the pull request base branch"
+				setMergeConflict(&f)
 			case pr.Settled != nil && pr.Settled.State == "pending":
 				f.Why += "; ingredients-settled pending: " + pr.Settled.Description
 				f.Fix = "check the ingredient publication and settle observation named by the status"
@@ -128,6 +130,12 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 		}
 	}
 	return model.Finding{}, false
+}
+
+func setMergeConflict(f *model.Finding) {
+	f.Blocker = "merge-conflict"
+	f.Why += "; merge conflict"
+	f.Fix = "resolve the merge conflict against the pull request base branch"
 }
 
 func failedCheckNames(checks []RedCheck) string {

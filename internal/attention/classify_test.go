@@ -91,6 +91,18 @@ func TestGreenUnmergedSaysSettledPending(t *testing.T) {
 	}
 }
 
+func TestUnprovenChecksKeepAnIndependentlyObservedConflict(t *testing.T) {
+	p := pr("unproven", 25*time.Hour)
+	p.Author = "renovate[bot]"
+	no := false
+	p.Mergeable = &no
+	f, ok := ClassifyPR(p, now)
+	if !ok || f.Blocker != "merge-conflict" || !strings.Contains(f.Why, "checks unproven") ||
+		!strings.Contains(f.Why, "merge conflict") || f.Fix != "resolve the merge conflict against the pull request base branch" {
+		t.Fatalf("conflict lost or changed the check evidence: %+v", f)
+	}
+}
+
 func TestGreenUnmergedSaysConflict(t *testing.T) {
 	p := pr("green", 25*time.Hour)
 	no := false
