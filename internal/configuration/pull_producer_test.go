@@ -42,6 +42,7 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 		{"protected exact producer", "observed-applicable-job"},
 		{"protected wrong app", "observed-applicable-job"},
 		{"protected branch changed", "observed-applicable-job"},
+		{"job conclusion disagreement", "observed-applicable-job"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			event := "pull_request"
@@ -102,7 +103,7 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 					if tc.name == "wrong check association" {
 						checkNumber = 41
 					}
-					fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":9,"name":"conventions / conventions","head_sha":%q,"app":{"id":15368,"slug":"github-actions"},"check_suite":{"id":7},"pull_requests":[%s]}]}`, head, link(checkNumber, base))
+					fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":9,"name":"conventions / conventions","head_sha":%q,"status":"completed","conclusion":"success","app":{"id":15368,"slug":"github-actions"},"check_suite":{"id":7},"pull_requests":[%s]}]}`, head, link(checkNumber, base))
 				case prefix + "/actions/runs":
 					runReads++
 					q := r.URL.Query()
@@ -124,7 +125,11 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"id":5,"run_attempt":%d,"check_suite_id":7,"head_sha":%q,"head_branch":"renovate/pin","event":"pull_request","path":%q,"repository":{"id":17},"head_repository":{"id":17},"pull_requests":[%s],"referenced_workflows":[{"path":"o/shared/.github/workflows/conventions.yml@v1","sha":%q,"ref":"refs/tags/v1"}]}`, attempt, head, filename, link(42, base), variant)
 				case prefix + "/actions/jobs/9":
-					fmt.Fprintf(w, `{"id":9,"run_id":5,"run_attempt":1,"head_sha":%q,"name":"conventions / conventions","check_run_url":"https://api.github.com/repos/o/r/check-runs/9","steps":[{"name":"Family conventions gate","number":4,"status":"completed","conclusion":"success"}]}`, head)
+					conclusion := "success"
+					if tc.name == "job conclusion disagreement" {
+						conclusion = "failure"
+					}
+					fmt.Fprintf(w, `{"id":9,"run_id":5,"run_attempt":1,"head_sha":%q,"name":"conventions / conventions","status":"completed","conclusion":%q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/9","steps":[{"name":"Family conventions gate","number":4,"status":"completed","conclusion":"success"}]}`, head, conclusion)
 				case prefix + "/actions/runs/5/attempts/1/jobs":
 					check := 9
 					if tc.name == "wrong job link" {
@@ -171,6 +176,15 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 					got.AttemptEvidence.ReferencedWorkflows[0].Revision != variant || len(got.AttemptEvidence.Steps) != 1 ||
 					got.AttemptEvidence.Steps[0].Name != "Family conventions gate" || got.AttemptEvidence.Steps[0].Conclusion != "success" {
 					t.Fatalf("actual workflow resolution or step metadata lost: %+v", got.AttemptEvidence)
+				}
+				if got.AttemptEvidence != nil {
+					if tc.name == "job conclusion disagreement" {
+						if got.AttemptEvidence.JobStatus != "" || got.AttemptEvidence.JobConclusion != "" {
+							t.Fatalf("disagreeing job conclusion escaped: %+v", got.AttemptEvidence)
+						}
+					} else if got.AttemptEvidence.JobStatus != "completed" || got.AttemptEvidence.JobConclusion != "success" {
+						t.Fatalf("matched job conclusion lost: %+v", got.AttemptEvidence)
+					}
 				}
 			} else if len(got.Jobs) != 0 {
 				t.Fatalf("an unverified producer escaped: %+v", got)

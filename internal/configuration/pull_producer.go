@@ -11,8 +11,8 @@ import (
 )
 
 // PullCheckProducer reports the provider relation for one named, currently
-// applicable PR job. Its scope is the job identity, not branch protection or
-// the behavior of its workflow steps.
+// applicable PR job. Attempt and classic protection evidence appear when
+// their separate provider observations agree.
 type PullCheckProducer struct {
 	Repository        string                  `json:"repository"`
 	RepositoryID      int64                   `json:"repository_id"`
@@ -45,6 +45,8 @@ type observedJobStep struct {
 type PullAttemptEvidence struct {
 	ReferencedWorkflows []referencedWorkflow `json:"referenced_workflows"`
 	Steps               []observedJobStep    `json:"steps"`
+	JobStatus           string               `json:"job_status,omitempty"`
+	JobConclusion       string               `json:"job_conclusion,omitempty"`
 }
 
 func matchesProducerPull(links []producerPullLink, number int, repositoryID int64, pull pullCheckIdentity) bool {
@@ -130,7 +132,7 @@ func pullProducerRuns(ctx context.Context, c ghapi.Client, base string, out Pull
 
 // Read optional attempt and step detail through exact provider endpoints. A
 // missing detail omits the receipt, leaving the independently observed job.
-func pullAttemptEvidence(ctx context.Context, c ghapi.Client, path string, out PullCheckProducer, pull pullCheckIdentity, run producerRun, job checkProducerJob) *PullAttemptEvidence {
+func pullAttemptEvidence(ctx context.Context, c ghapi.Client, path string, out PullCheckProducer, pull pullCheckIdentity, run producerRun, job checkProducerJob, check producerCheck) *PullAttemptEvidence {
 	var attempt struct {
 		producerRun
 		Pulls      []producerPullLink   `json:"pull_requests"`
@@ -170,7 +172,12 @@ func pullAttemptEvidence(ctx context.Context, c ghapi.Client, path string, out P
 		}
 		numbers[step.Number] = true
 	}
-	return &PullAttemptEvidence{ReferencedWorkflows: attempt.References, Steps: detail.Steps}
+	evidence := &PullAttemptEvidence{ReferencedWorkflows: attempt.References, Steps: detail.Steps}
+	if detail.Status == "completed" && check.Status == detail.Status &&
+		lifecycleEvent.MatchString(detail.Conclusion) && check.Conclusion == detail.Conclusion {
+		evidence.JobStatus, evidence.JobConclusion = detail.Status, detail.Conclusion
+	}
+	return evidence
 }
 
 // ObservePullCheckProducer links an exact same-repository pull request's head
@@ -270,7 +277,7 @@ func ObservePullCheckProducer(ctx context.Context, c ghapi.Client, p Policy, rep
 		out.Reason = "exact-pull-workflow-job-unavailable"
 		return out, nil
 	}
-	detail := pullAttemptEvidence(ctx, c, path, out, pull, run, jobs[0])
+	detail := pullAttemptEvidence(ctx, c, path, out, pull, run, jobs[0], check)
 	latest, err := pullProducerRuns(ctx, c, path, out, pull, check.Suite.ID)
 	if err != nil || latest != run {
 		out.Reason = "pull-workflow-run-changed-or-unavailable"

@@ -48,10 +48,12 @@ type producerPullLink struct {
 }
 
 type producerCheck struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	SHA   string `json:"head_sha"`
-	Suite struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	SHA        string `json:"head_sha"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Suite      struct {
 		ID int64 `json:"id"`
 	} `json:"check_suite"`
 	App struct {
@@ -77,12 +79,14 @@ type producerRun struct {
 }
 
 type producerJob struct {
-	ID       int64  `json:"id"`
-	RunID    int64  `json:"run_id"`
-	Attempt  *int   `json:"run_attempt"`
-	SHA      string `json:"head_sha"`
-	Name     string `json:"name"`
-	CheckURL string `json:"check_run_url"`
+	ID         int64  `json:"id"`
+	RunID      int64  `json:"run_id"`
+	Attempt    *int   `json:"run_attempt"`
+	SHA        string `json:"head_sha"`
+	Name       string `json:"name"`
+	CheckURL   string `json:"check_run_url"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
 }
 
 // Attach provider observations to read-only audit output. The native verdict
