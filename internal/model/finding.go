@@ -18,6 +18,7 @@ const (
 type BlockerEvidence struct {
 	Head       string `json:"head"`
 	Base       string `json:"base"`
+	CheckHead  string `json:"check_head,omitempty"`
 	CheckID    int64  `json:"check_id,omitempty"`
 	CheckName  string `json:"check_name,omitempty"`
 	Conclusion string `json:"conclusion,omitempty"`

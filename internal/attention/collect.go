@@ -252,6 +252,7 @@ func (rc *repoCollector) bindRenovateBlocker(p Pull, f *model.Finding, reds []Re
 			default:
 				continue
 			}
+			evidence.CheckHead = check.HeadSHA
 			evidence.CheckID, evidence.CheckName, evidence.Conclusion = check.ID, check.Name, check.Conclusion
 			break
 		}

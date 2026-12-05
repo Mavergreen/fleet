@@ -157,6 +157,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		renovate.Fix == "" || pr.Blocker != "" || pr.BlockerEvidence != nil ||
 		renovate.BlockerEvidence == nil || renovate.BlockerEvidence.Head != renovateHead ||
 		renovate.BlockerEvidence.Base != "main" || renovate.BlockerEvidence.CheckID != 301 ||
+		renovate.BlockerEvidence.CheckHead != renovateHead ||
 		renovate.BlockerEvidence.CheckName != "Verify Swift tarball pins" || renovate.BlockerEvidence.Conclusion != "failure" {
 		t.Fatalf("incorrectly classified Renovate blockers: %s", out)
 	}
