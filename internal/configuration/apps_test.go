@@ -28,6 +28,8 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 		{"OAuth endpoint mismatch", "selected", "oauth", UnsupportedToken, false},
 		{"denied", "selected", "unknown", Denied, false},
 		{"missing installation", "selected", "unknown", Missing, false},
+		{"hidden installation endpoint", "selected", "unknown", CannotRead, false},
+		{"hidden selection endpoint", "selected", "unknown", CannotRead, false},
 		{"partial installation pages", "selected", "unknown", Transient, false},
 		{"partial selection pages", "selected", "unknown", Transient, false},
 		{"wrong organization", "selected", "unknown", CannotRead, false},
@@ -47,6 +49,10 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 				case "/repos/o/r":
 					fmt.Fprint(w, `{"id":17,"private":false}`)
 				case "/orgs/o/installations":
+					if tc.name == "hidden installation endpoint" {
+						w.WriteHeader(404)
+						return
+					}
 					if tc.name == "unknown installation envelope" {
 						fmt.Fprint(w, `{"errors":[]}`)
 						return
@@ -79,6 +85,10 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":%q,"type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, owner, tc.selection, suspended)
 				case "/user/installations/23/repositories":
+					if tc.name == "hidden selection endpoint" {
+						w.WriteHeader(404)
+						return
+					}
 					userReads++
 					if tc.name == "unknown selection envelope" {
 						fmt.Fprint(w, `{"other":[]}`)

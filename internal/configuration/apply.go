@@ -22,7 +22,7 @@ type ApplyResult struct {
 }
 
 func sameSource(a, b Plan) bool {
-	return a.Repository == b.Repository && a.RepositoryID == b.RepositoryID && a.Principal == b.Principal && a.PrincipalID == b.PrincipalID && a.PolicyVersion == b.PolicyVersion && a.Revision == b.Revision && a.SourceDigest == b.SourceDigest && a.DesiredDigest == b.DesiredDigest
+	return a.Repository == b.Repository && a.RepositoryID == b.RepositoryID && a.Principal == b.Principal && a.PrincipalID == b.PrincipalID && a.PolicyVersion == b.PolicyVersion && a.Revision == b.Revision && a.SourceDigest == b.SourceDigest && a.DesiredDigest == b.DesiredDigest && a.ResourceDigest == b.ResourceDigest
 }
 func allGood(e Evaluation) bool {
 	if !e.Complete {
@@ -83,6 +83,11 @@ func prepareRepair(c ghapi.Client, audit AuditResult, op Operation) (func(contex
 		return func(ctx context.Context) error {
 			return c.Patch(ctx, endpoint, map[string]any{"allow_auto_merge": desired}, nil)
 		}, nil
+	case "grant-app-repository":
+		if requirement.Capability != "github-app-access" {
+			return nil, ErrProtocol
+		}
+		return prepareAppGrant(c, audit, op)
 	case "grant-secret-repository":
 		if requirement.Capability != "github-secret-eligibility" || op.Desired != "organization" || audit.RepositoryID <= 0 {
 			return nil, ErrProtocol

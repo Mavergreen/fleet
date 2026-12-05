@@ -68,6 +68,7 @@ type Plan struct {
 	Revision          string      `json:"revision"`
 	SourceDigest      string      `json:"source_digest"`
 	DesiredDigest     string      `json:"desired_digest"`
+	ResourceDigest    string      `json:"resource_digest,omitempty"`
 	Principal         string      `json:"principal"`
 	PrincipalID       int64       `json:"principal_id"`
 	ObservationDigest string      `json:"observation_digest"`

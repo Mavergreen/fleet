@@ -70,6 +70,12 @@ func (c *diagnosticClient) GetPagedCollection(ctx context.Context, path, collect
 	c.record(path, ghapi.ResponseMetadata{}, err)
 	return err
 }
+func (c *diagnosticClient) GetCountedCollection(ctx context.Context, path, collection string, each func(json.RawMessage) error) (int, error) {
+	total, err := ghapi.GetCountedCollection(ctx, c.Client, path, collection, each)
+	c.record(path, ghapi.ResponseMetadata{}, err)
+	return total, err
+}
+
 func (c *diagnosticClient) snapshot() []AccessDiagnostic {
 	c.mu.Lock()
 	defer c.mu.Unlock()

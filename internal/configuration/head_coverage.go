@@ -64,31 +64,7 @@ func (p *RunPolicy) HeadCovered(ctx context.Context, org, repo, branch, sha stri
 		if source.err = json.Unmarshal([]byte(value), &facts); source.err != nil {
 			return
 		}
-		// Legacy contexts and checks describe the same requirements; the check form
-		// supplies App identity where configured. Retain every active ruleset too.
-		represented := map[string]bool{}
-		appendRequirement := func(name string, id *int64) {
-			if id != nil && *id == -1 {
-				id = nil
-			}
-			source.required = append(source.required, contextRequirement{Name: name, AppID: id})
-		}
-		for _, check := range *facts.Legacy.Checks {
-			appendRequirement(check.Context, check.AppID)
-			represented[check.Context] = true
-		}
-		for _, name := range *facts.Legacy.Contexts {
-			if !represented[name] {
-				appendRequirement(name, nil)
-			}
-		}
-		for _, rule := range facts.Rules {
-			if rule.Type == "required_status_checks" {
-				for _, check := range *rule.Parameters.Checks {
-					appendRequirement(check.Context, check.IntegrationID)
-				}
-			}
-		}
+		source.required = facts.requirements()
 	})
 	if source.err != nil {
 		return false, source.err

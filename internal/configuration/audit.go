@@ -43,8 +43,9 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 		return AuditResult{}, ErrProtocol
 	}
 	var repo struct {
-		ID       int64  `json:"id"`
-		FullName string `json:"full_name"`
+		ID            int64  `json:"id"`
+		FullName      string `json:"full_name"`
+		DefaultBranch string `json:"default_branch"`
 	}
 	if err := c.Get(ctx, "/repos/"+repository, &repo); err != nil {
 		return AuditResult{}, fmt.Errorf("cannot read exact repository identity: %w", err)
@@ -57,6 +58,7 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 	if err != nil {
 		return AuditResult{}, err
 	}
+	observeCheckProducers(ctx, recorder, p, desired, repo.ID, repo.DefaultBranch, observations)
 	evaluation, err := p.Evaluate(ctx, desired, observations)
 	if err != nil {
 		return AuditResult{}, err

@@ -35,11 +35,12 @@ type activeCheckRule struct {
 	Parameters *checkRuleParameters `json:"parameters"`
 }
 type requiredCheckMetadata struct {
-	Schema       string            `json:"schema"`
-	RepositoryID int64             `json:"repository_id"`
-	Branch       string            `json:"branch"`
-	Legacy       protectedChecks   `json:"legacy"`
-	Rules        []activeCheckRule `json:"rules"`
+	Schema           string                 `json:"schema"`
+	RepositoryID     int64                  `json:"repository_id"`
+	Branch           string                 `json:"branch"`
+	Legacy           protectedChecks        `json:"legacy"`
+	ProducerEvidence *checkProducerEvidence `json:"producer_evidence,omitempty"`
+	Rules            []activeCheckRule      `json:"rules"`
 }
 
 // Canonicalize unordered API collections without losing any typed facts.
@@ -139,4 +140,34 @@ func observeRequiredChecks(ctx context.Context, c ghapi.Client, repository strin
 		return CannotRead, "", location
 	}
 	return Observed, string(value), "required-check-metadata:" + repository + "/main"
+}
+
+func (facts requiredCheckMetadata) requirements() []contextRequirement {
+	required := []contextRequirement{}
+	// Legacy contexts and checks describe the same requirements; the check form
+	// supplies App identity where configured. Retain every active ruleset too.
+	represented := map[string]bool{}
+	appendRequirement := func(name string, id *int64) {
+		if id != nil && *id == -1 {
+			id = nil
+		}
+		required = append(required, contextRequirement{Name: name, AppID: id})
+	}
+	for _, check := range *facts.Legacy.Checks {
+		appendRequirement(check.Context, check.AppID)
+		represented[check.Context] = true
+	}
+	for _, name := range *facts.Legacy.Contexts {
+		if !represented[name] {
+			appendRequirement(name, nil)
+		}
+	}
+	for _, rule := range facts.Rules {
+		if rule.Type == "required_status_checks" {
+			for _, check := range *rule.Parameters.Checks {
+				appendRequirement(check.Context, check.IntegrationID)
+			}
+		}
+	}
+	return required
 }

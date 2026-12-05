@@ -66,22 +66,37 @@ func TestObservedReleasePlanUsesNativeAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	identities := map[string]string{}
+	finalStage := false
 	for _, row := range rows {
+		if row[0] == "stage" && row[1] == "final-artifacts" {
+			finalStage = len(row) == 5 && row[3] == "sign,notes,state"
+		}
 		if row[0] == "identity" {
 			identities[row[1]] = row[2]
 		}
+	}
+	if !finalStage {
+		t.Fatal("native final-artifacts stage missing")
 	}
 	if result.RepositoryID != 42 || result.ReleaseCount != 1 || identities["publish"] != "blocked" || identities["reason"] != "unreadable-marker" || identities["execution-authority"] != "none" {
 		t.Fatalf("native state result lost: %+v %v", result, identities)
 	}
 	// A response cannot be rebound to another context or grant runtime authority.
-	for _, kind := range []string{"context", "authority", "truncated"} {
+	for _, kind := range []string{"context", "authority", "truncated", "missing-final-stage"} {
 		changed := append([]byte{}, result.Records...)
 		switch kind {
 		case "context":
 			changed = []byte(strings.ReplaceAll(string(changed), identities["context-sha256"], strings.Repeat("0", 64)))
 		case "authority":
 			changed = []byte(strings.ReplaceAll(string(changed), "execution-authority\tnone", "execution-authority\tyes"))
+		case "missing-final-stage":
+			var kept []string
+			for _, row := range rows {
+				if row[0] != "stage" || row[1] != "final-artifacts" {
+					kept = append(kept, strings.Join(row, "\t"))
+				}
+			}
+			changed = []byte("schema\tshipyard-release-plan/v1\n" + strings.Join(kept, "\n") + fmt.Sprintf("\nend\t%d\n", len(kept)))
 		case "truncated":
 			changed = changed[:len(changed)-8]
 		}

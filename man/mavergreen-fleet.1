@@ -120,7 +120,7 @@ selection, suspension and declared permissions through paginated API metadata.
 A known OAuth or PAT credential cannot inspect the App-user-token-only selection
 endpoint; this remains unsupported rather than a missing grant.
 Installation metadata does not prove runtime token or write authority.
-Package access and App repair still require their separate providers.
+Package Actions access still requires its separate provider.
 
 .Pp
 .Fl -dry-run
@@ -131,9 +131,13 @@ reobserves and validates the bound plan, applies supported setting operations,
 and verifies each result through fresh readback.
 Every operation is preflighted before any write; an incomplete audit or unsupported repair stops the plan.
 Current API repair adapters cover auto-merge, default workflow permissions,
-and adding one repository to an existing selected organization signing secret.
+adding one repository to an existing selected organization signing secret,
+and adding the named repository to an observed existing App installation.
 The signing-secret adapter requires complete selection and shadowing metadata,
 uses the repository's observed numeric ID and preserves other grants.
+The App adapter preserves other repository grants and binds the repository, App
+and installation identities; changed permissions or identity prevent verified success.
+Missing installations, suspension and permission drift require separate remediation.
 Readback verifies eligibility; runtime validity remains a separate obligation.
 A repeated apply does not rewrite a converged setting.
 This command currently requires one explicit repository and its local source checkout.

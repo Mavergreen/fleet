@@ -117,7 +117,7 @@ func (p Policy) PlanRelease(ctx context.Context, root string, input []byte) ([]b
 			return nil, ErrProtocol
 		}
 	}
-	if len(ids) != 16 || len(stages) != 11 || ids["execution-authority"] != "none" || ids["repository"] != expected["repository"] || ids["product"] != expected["product"] || ids["context-sha256"] != fmt.Sprintf("%x", sha256.Sum256(input)) {
+	if len(ids) != 16 || len(stages) != 12 || ids["execution-authority"] != "none" || ids["repository"] != expected["repository"] || ids["product"] != expected["product"] || ids["context-sha256"] != fmt.Sprintf("%x", sha256.Sum256(input)) {
 		return nil, ErrProtocol
 	}
 	// Stage policy is checked by the native release-plan-format authority, not a

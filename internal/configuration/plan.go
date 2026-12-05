@@ -117,7 +117,30 @@ func BuildPlan(d Desired, observations []Observation, e Evaluation, repositoryID
 			return Plan{}, ErrProtocol
 		}
 	}
-	return Plan{Repository: d.Repository, RepositoryID: repositoryID, PolicyVersion: d.PolicyVersion, Revision: d.Revision, SourceDigest: d.SourceDigest, DesiredDigest: desiredHash, Principal: principal, PrincipalID: principalID, ObservationDigest: observationHash, Operations: operations}, nil
+	resources := map[string]string{}
+	audit := AuditResult{Desired: d, RepositoryID: repositoryID, Observations: observations}
+	for _, r := range requirements {
+		if r.Capability != "github-app-access" {
+			continue
+		}
+		op := Operation{Rule: r.Rule, Subject: r.Subject, Desired: r.Desired}
+		if facts, err := appGrantFacts(audit, op); err == nil {
+			facts.Selected = false
+			hash, err := jsonDigest(facts)
+			if err != nil {
+				return Plan{}, err
+			}
+			resources[key(r.Rule, r.Subject)] = hash
+		}
+	}
+	resourceDigest := ""
+	if len(resources) > 0 {
+		resourceDigest, err = jsonDigest(resources)
+		if err != nil {
+			return Plan{}, err
+		}
+	}
+	return Plan{Repository: d.Repository, RepositoryID: repositoryID, PolicyVersion: d.PolicyVersion, Revision: d.Revision, SourceDigest: d.SourceDigest, DesiredDigest: desiredHash, ResourceDigest: resourceDigest, Principal: principal, PrincipalID: principalID, ObservationDigest: observationHash, Operations: operations}, nil
 }
 
 func RevalidatePlan(planned, fresh Plan) error {
