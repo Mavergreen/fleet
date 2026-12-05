@@ -103,6 +103,7 @@ type Pull struct {
 	} `json:"head"`
 	Base struct {
 		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
 		Repo struct {
 			FullName string `json:"full_name"`
 		} `json:"repo"`

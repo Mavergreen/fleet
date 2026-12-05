@@ -31,6 +31,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 	const main = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const pullHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	const renovateHead = "cccccccccccccccccccccccccccccccccccccccc"
+	const conflictHead = "dddddddddddddddddddddddddddddddddddddddd"
 	workflows := map[string]string{
 		"excluded": "on:\n  push:\n    branches-ignore: [main]\njobs: {}\n",
 		"current":  "on:\n  push:\n    branches: [main]\njobs: {}\n",
@@ -54,13 +55,16 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		case repository + "/pulls":
 			fmt.Fprintf(w, `[
 				{"number":1,"created_at":"2026-11-01T00:00:00Z","user":{"login":"contributor"},"head":{"sha":%q},"base":{"ref":"main"}},
-				{"number":3,"html_url":"https://github.com/Mavergreen/demo/pull/3","created_at":"2026-11-01T00:00:00Z","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main"}}
-			]`, pullHead, renovateHead)
-		case repository + "/commits/" + pullHead + "/check-runs":
+				{"number":3,"html_url":"https://github.com/Mavergreen/demo/pull/3","created_at":"2026-11-01T00:00:00Z","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main"}},
+				{"number":4,"html_url":"https://github.com/Mavergreen/demo/pull/4","created_at":"2026-11-01T00:00:00Z","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main","sha":%q,"repo":{"full_name":"Mavergreen/demo"}}}
+			]`, pullHead, renovateHead, conflictHead, main)
+		case repository + "/commits/" + pullHead + "/check-runs", repository + "/commits/" + conflictHead + "/check-runs":
 			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
 		case repository + "/commits/" + renovateHead + "/check-runs":
 			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":301,"head_sha":%q,"name":"Verify Swift tarball pins","status":"completed","conclusion":"failure","completed_at":"2026-12-01T00:00:00Z"}]}`, renovateHead)
-		case repository + "/commits/" + pullHead + "/status", repository + "/commits/" + renovateHead + "/status":
+		case repository + "/pulls/4":
+			fmt.Fprintf(w, `{"number":4,"state":"open","merged":false,"mergeable":false,"user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main","sha":%q,"repo":{"full_name":"Mavergreen/demo"}}}`, conflictHead, main)
+		case repository + "/commits/" + pullHead + "/status", repository + "/commits/" + renovateHead + "/status", repository + "/commits/" + conflictHead + "/status":
 			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
 		case repository + "/issues":
 			fmt.Fprint(w, `[{"number":2,"html_url":"https://github.com/Mavergreen/demo/issues/2","title":"Build instructions","created_at":"2026-12-02T00:00:00Z","user":{"login":"contributor","type":"User"}}]`)
@@ -141,7 +145,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		t.Fatalf("invalid report %s: %v", out, err)
 	}
 	t.Log(out.String())
-	if report.Checked.PRs != 2 || report.Checked.Issues != 1 || report.Checked.Runs != 1 || len(report.Findings) != 4 {
+	if report.Checked.PRs != 3 || report.Checked.Issues != 1 || report.Checked.Runs != 1 || len(report.Findings) != 5 {
 		t.Fatalf("incomplete attention report: %s", out)
 	}
 	findings := map[string]model.Finding{}
@@ -154,6 +158,11 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		renovate.Blocker != "failed-current-head-check" || !strings.Contains(renovate.Why, "Verify Swift tarball pins") ||
 		renovate.Fix == "" || pr.Blocker != "" {
 		t.Fatalf("incorrectly classified Renovate blockers: %s", out)
+	}
+	conflict := findings["demo#4"]
+	if conflict.PullRequestAuthor != "renovate[bot]" || conflict.Blocker != "merge-conflict" ||
+		!strings.Contains(conflict.Why, "checks unproven") || !strings.Contains(conflict.Why, "merge conflict") {
+		t.Fatalf("missing current merge conflict for an unproven Renovate PR: %s", out)
 	}
 	if pr.Kind != model.KindStuckPR || pr.Item != "demo#1" || !strings.Contains(pr.Why, "checks unproven") ||
 		ci.Kind != model.KindRedWorkflow || ci.Item != "demo:current" || !strings.HasSuffix(ci.URL, "/14") ||

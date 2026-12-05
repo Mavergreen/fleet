@@ -84,6 +84,11 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 			f.Since = pr.Checks.Since
 			f.Why = "checks unproven, unmerged " + age(d)
 			f.Fix = "verify workflow triggers and required successful checks for the current head"
+			if pr.Mergeable != nil && !*pr.Mergeable {
+				f.Blocker = "merge-conflict"
+				f.Why += ", merge conflict"
+				f.Fix = "resolve the merge conflict against the pull request base branch"
+			}
 			return f, true
 		}
 	case "red":

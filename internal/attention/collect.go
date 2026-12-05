@@ -195,17 +195,25 @@ func (rc *repoCollector) pulls() {
 			}
 			pr.Retryable, pr.RetryPattern = ok, pattern
 		}
-		if pr.Checks.State == "green" && pr.Mergeable == nil && rc.now.Sub(pr.Checks.Since) > stuckAfter {
-			// mergeable is only worth a call when it could appear in a finding
+		checkConflict := pr.Checks.State == "unproven" && p.Base.SHA != "" &&
+			strings.EqualFold(p.User.Login, "renovate[bot]")
+		if (pr.Checks.State == "green" || checkConflict) && pr.Mergeable == nil && rc.now.Sub(pr.Checks.Since) > stuckAfter {
+			// Only read mergeability for pull requests old enough for a finding.
 			ppath := fmt.Sprintf("%s/pulls/%d", rc.base(), pr.Number)
 			var full struct {
 				Pull
 				Mergeable *bool `json:"mergeable"`
+				Merged    *bool `json:"merged"`
 			}
 			if err := rc.c.Get(rc.ctx, ppath, &full); err != nil {
 				rc.unread(ppath, err)
 			} else if full.Head.SHA != p.Head.SHA || full.Base.Ref != p.Base.Ref {
 				rc.unread(ppath, errors.New("pull request changed during check collection"))
+				continue
+			} else if checkConflict && (full.Number != p.Number || full.State != "open" || full.Merged == nil || *full.Merged ||
+				full.Base.SHA != p.Base.SHA || !strings.EqualFold(full.Base.Repo.FullName, rc.org+"/"+rc.repo) ||
+				!strings.EqualFold(full.User.Login, p.User.Login)) {
+				rc.unread(ppath, errors.New("pull request identity changed during conflict collection"))
 				continue
 			} else {
 				pr.Mergeable = full.Mergeable
