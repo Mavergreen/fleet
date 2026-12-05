@@ -118,3 +118,65 @@ func TestPreflightCommandUsesNativeAuthorityWithoutMutations(t *testing.T) {
 		t.Fatalf("accepted apply: %d", code)
 	}
 }
+
+func TestBootstrapPreflightIsExplicitAndReadOnly(t *testing.T) {
+	program := os.Getenv("SHIPYARD_POLICY_TEST")
+	configureNoRealGH(t)
+	root := t.TempDir()
+	revision := strings.Repeat("1", 40)
+	path := ".github/workflows/ci.yml"
+	base := []string{"preflight", "--root", root, "--operation", "setup", "--repo", "o/product", "--ref", "refs/heads/bootstrap"}
+	for _, partial := range [][]string{{"--bootstrap-workflow", path}, {"--bootstrap-revision=", "--bootstrap-workflow="}} {
+		e, _, _ := testEnv()
+		if code := Run(append(append([]string{}, base...), partial...), e); code != 2 {
+			t.Fatalf("partial bootstrap selection exit = %d", code)
+		}
+	}
+	if program == "" {
+		return
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("bootstrap preflight mutated %s", r.Method)
+		}
+		switch r.URL.Path {
+		case "/repos/o/product":
+			fmt.Fprint(w, `{"id":42,"full_name":"o/product","default_branch":"main"}`)
+		case "/repos/o/product/branches":
+			fmt.Fprintf(w, `[{"name":"main","commit":{"sha":%q}}]`, revision)
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	old := newClient
+	defer func() { newClient = old }()
+	newClient = func(token string, _ io.Writer) ghapi.Client {
+		return ghapi.New(token, ghapi.Options{BaseURL: server.URL})
+	}
+	e, out, diagnostics := testEnv()
+	e.Getenv = func(key string) string {
+		switch key {
+		case "GITHUB_TOKEN":
+			return "fixture-token"
+		case "SHIPYARD_SCRIPTS":
+			return filepath.Dir(filepath.Dir(program))
+		}
+		return ""
+	}
+	args := append([]string{"--json"}, base...)
+	args = append(args, "--bootstrap-revision", revision, "--bootstrap-workflow", path)
+	if code := Run(args, e); code != 0 {
+		t.Fatalf("bootstrap preflight exit=%d output=%s diagnostics=%s", code, out, diagnostics)
+	}
+	for _, evidence := range []string{"main-already-present", "not-applicable", `"execution_authority": "none"`, revision, path} {
+		if !strings.Contains(out.String(), evidence) {
+			t.Fatalf("bootstrap evidence %q missing from %s", evidence, out)
+		}
+	}
+	out.Reset()
+	if code := Run(args[:len(args)-2], e); code != 0 || !strings.Contains(out.String(), `"workflows": []`) {
+		t.Fatalf("full workflow coverage exit=%d output=%s diagnostics=%s", code, out, diagnostics)
+	}
+}
