@@ -10,7 +10,7 @@ import (
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME]"
+const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME] [--collaborator LOGIN]"
 
 func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("preflight", flag.ContinueOnError)
@@ -24,6 +24,7 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	pullNumber := flags.Int("pull-request", 0, "open pull request whose check is being observed")
 	expectedHead := flags.String("expected-head", "", "exact pull request head revision")
 	checkContext := flags.String("check-context", "", "exact check name to attribute to one workflow job")
+	collaborator := flags.String("collaborator", "", "named collaborator whose effective role is read")
 	usage := func() int {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, preflightUsage)
 		return 2
@@ -31,13 +32,15 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *repository == "" || (*operation != "setup" && *operation != "push" && *operation != "release" && *operation != "review") {
 		return usage()
 	}
-	bootstrap, producer := false, false
+	bootstrap, producer, contributor := false, false, false
 	flags.Visit(func(selected *flag.Flag) {
 		switch selected.Name {
 		case "bootstrap-revision", "bootstrap-workflow":
 			bootstrap = true
 		case "pull-request", "expected-head", "check-context":
 			producer = true
+		case "collaborator":
+			contributor = true
 		}
 	})
 	if bootstrap && (*operation != "setup" || *ref == "refs/heads/main" || *bootstrapRevision == "") {
@@ -46,10 +49,23 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if producer && (bootstrap || *operation != "review" || *ref != "refs/heads/main" || *pullNumber <= 0 || *expectedHead == "" || *checkContext == "") {
 		return usage()
 	}
+	if contributor && (bootstrap || producer || *operation != "review" || *ref != "refs/heads/main" || *collaborator == "") {
+		return usage()
+	}
 	blocked := func(err error) int { fmt.Fprintf(e.Stderr, "preflight: %v\n", err); return 1 }
 	absolute, err := filepath.Abs(*root)
 	if err != nil {
 		return blocked(err)
+	}
+	if contributor {
+		result, err := observeContributorPreflight(ctx, e, absolute, *repository, *collaborator, asJSON)
+		if err != nil {
+			return blocked(err)
+		}
+		if !result.Complete {
+			return 2
+		}
+		return 0
 	}
 	trusted := scripts(e)
 	if trusted == "" {
@@ -167,4 +183,33 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return blocked(err)
 	}
 	return result.ExitCode
+}
+
+func observeContributorPreflight(ctx context.Context, e Env, root, repository, login string, asJSON bool) (configuration.ContributorAccess, error) {
+	client, err := connectScoped(e, root)
+	if err != nil {
+		return configuration.ContributorAccess{}, err
+	}
+	result, err := configuration.ObserveContributorAccess(ctx, client, repository, login)
+	if err != nil {
+		return configuration.ContributorAccess{}, err
+	}
+	if asJSON {
+		report := struct {
+			ExecutionAuthority string `json:"execution_authority"`
+			configuration.ContributorAccess
+		}{"none", result}
+		return result, render.JSON(e.Stdout, "preflight", report, e.Now())
+	}
+	if _, err := fmt.Fprintf(e.Stdout, "%s has the %s role on %s\nmain %s, classic protection %s, active rules %s\ndirect push %s\nexecution authority none\n",
+		result.Collaborator, result.RepoRole, result.Repository, result.MainRevision,
+		result.ClassicProtection, result.BranchRules, result.DirectPush); err != nil {
+		return result, err
+	}
+	for _, source := range result.RuleSources {
+		if _, err := fmt.Fprintf(e.Stdout, "%s ruleset %d from %s\n", source.SourceType, source.RulesetID, source.Source); err != nil {
+			return result, err
+		}
+	}
+	return result, nil
 }
