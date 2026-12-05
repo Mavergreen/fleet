@@ -2,9 +2,6 @@ package configuration
 
 import (
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -134,7 +131,7 @@ func committedWorkflowInventory(ctx context.Context, c ghapi.Client, base, revis
 }
 
 func committedWorkflowBlob(ctx context.Context, c ghapi.Client, base, blobSHA string) ([]byte, error) {
-	if blobSHA == "" {
+	if !commitRevision(blobSHA) && !digest(blobSHA) {
 		return nil, ErrProtocol
 	}
 	var blob struct {
@@ -145,19 +142,10 @@ func committedWorkflowBlob(ctx context.Context, c ghapi.Client, base, blobSHA st
 	if err := c.Get(ctx, base+"/git/blobs/"+blobSHA, &blob); err != nil {
 		return nil, err
 	}
-	contents, err := base64.StdEncoding.DecodeString(blob.Content)
-	if err != nil || len(contents) == 0 || blob.SHA != blobSHA || blob.Encoding != "base64" {
+	if blob.SHA != blobSHA {
 		return nil, ErrProtocol
 	}
-	gitObject := append([]byte(fmt.Sprintf("blob %d\x00", len(contents))), contents...)
-	actual := fmt.Sprintf("%x", sha256.Sum256(gitObject))
-	if len(blobSHA) == 40 {
-		actual = fmt.Sprintf("%x", sha1.Sum(gitObject))
-	}
-	if actual != blobSHA {
-		return nil, ErrProtocol
-	}
-	return contents, nil
+	return decodeWorkflowBlob(blob.SHA, blob.Encoding, blob.Content)
 }
 
 type bootstrapRun struct {

@@ -111,7 +111,8 @@ func TestAuditRequiredCheckProducerEvidence(t *testing.T) {
 						filter += "    paths: [src/**]\n"
 					}
 					body := "on:\n  push:\n" + filter + "jobs:\n  gate:\n    name: required (release)\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 0\n"
-					fmt.Fprintf(w, `{"type":"file","path":".github/workflows/release.yml","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(body)))
+					fmt.Fprintf(w, `{"type":"file","path":".github/workflows/release.yml","sha":%q,"encoding":"base64","content":%q}`,
+						fixtureWorkflowBlob([]byte(body)), base64.StdEncoding.EncodeToString([]byte(body)))
 				default:
 					t.Errorf("unexpected producer endpoint %s", r.URL)
 					http.NotFound(w, r)

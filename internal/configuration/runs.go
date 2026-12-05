@@ -2,7 +2,6 @@ package configuration
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"net/url"
 	"os"
@@ -88,23 +87,8 @@ func (p *RunPolicy) Applicable(ctx context.Context, org, repo, path, event, bran
 	v, _ = source.files.LoadOrStore(path, &workflowSource{})
 	file := v.(*workflowSource)
 	file.once.Do(func() {
-		var content struct {
-			Encoding string `json:"encoding"`
-			Content  string `json:"content"`
-		}
 		endpoint := base + "/contents/.github/workflows/" + url.PathEscape(name) + "?ref=" + source.revision
-		file.err = p.Client.Get(ctx, endpoint, &content)
-		if file.err != nil {
-			return
-		}
-		if content.Encoding != "base64" {
-			file.err = ErrProtocol
-			return
-		}
-		file.data, file.err = base64.StdEncoding.DecodeString(content.Content)
-		if len(file.data) == 0 {
-			file.err = ErrProtocol
-		}
+		file.data, file.err = readWorkflowContents(ctx, p.Client, endpoint, path)
 	})
 	if file.err != nil {
 		return false, file.err

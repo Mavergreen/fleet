@@ -2,7 +2,6 @@ package configuration
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -250,22 +249,10 @@ func checkProducerJobs(ctx context.Context, c ghapi.Client, p Policy, base, revi
 	if err != nil || len(jobs) == 0 {
 		return nil, err
 	}
-	var file struct {
-		Type     string `json:"type"`
-		Path     string `json:"path"`
-		Encoding string `json:"encoding"`
-		Content  string `json:"content"`
-	}
 	endpoint := base + "/contents/.github/workflows/" + url.PathEscape(filename) + "?ref=" + revision
-	if err := c.Get(ctx, endpoint, &file); err != nil {
+	data, err := readWorkflowContents(ctx, c, endpoint, workflow)
+	if err != nil {
 		return nil, err
-	}
-	if file.Type != "file" || file.Path != workflow || file.Encoding != "base64" {
-		return nil, ErrProtocol
-	}
-	data, err := base64.StdEncoding.DecodeString(file.Content)
-	if err != nil || len(data) == 0 {
-		return nil, ErrProtocol
 	}
 	result, err := p.WorkflowApplicable(ctx, data, run.Event, "refs/heads/main", "refs/heads/main")
 	if err != nil || !result.Complete || !result.Applies {

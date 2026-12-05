@@ -2,8 +2,12 @@ package configuration
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+
+	"github.com/Mavergreen/fleet/internal/ghapi"
 )
 
 // Applicability describes current trigger semantics for exact workflow bytes.
@@ -13,6 +17,44 @@ type Applicability struct {
 	Applies      bool   `json:"applies"`
 	Reason       string `json:"reason"`
 	SourceDigest string `json:"source_digest"`
+}
+
+func decodeWorkflowBlob(sha, encoding, content string) ([]byte, error) {
+	if (!commitRevision(sha) && !digest(sha)) || encoding != "base64" {
+		return nil, ErrProtocol
+	}
+	data, err := base64.StdEncoding.DecodeString(content)
+	if err != nil || len(data) == 0 {
+		return nil, ErrProtocol
+	}
+	object := append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)
+	actual := fmt.Sprintf("%x", sha256.Sum256(object))
+	if commitRevision(sha) {
+		actual = fmt.Sprintf("%x", sha1.Sum(object))
+	}
+	if actual != sha {
+		return nil, ErrProtocol
+	}
+	return data, nil
+}
+
+// readWorkflowContents binds the file returned by the exact-revision Contents
+// request to the expected path and provider's Git blob ID.
+func readWorkflowContents(ctx context.Context, c ghapi.Client, endpoint, path string) ([]byte, error) {
+	var file struct {
+		Type     string `json:"type"`
+		Path     string `json:"path"`
+		SHA      string `json:"sha"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	if err := c.Get(ctx, endpoint, &file); err != nil {
+		return nil, err
+	}
+	if file.Type != "file" || file.Path != path {
+		return nil, ErrProtocol
+	}
+	return decodeWorkflowBlob(file.SHA, file.Encoding, file.Content)
 }
 
 func (p Policy) WorkflowApplicable(ctx context.Context, workflow []byte, event, ref, defaultRef string) (Applicability, error) {

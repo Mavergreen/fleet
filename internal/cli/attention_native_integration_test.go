@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -80,8 +81,10 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 				t.Errorf("workflow source ref changed: %s", r.URL)
 			}
 			name := strings.TrimSuffix(filepath.Base(r.URL.Path), ".yml")
-			fmt.Fprintf(w, `{"type":"file","path":%q,"encoding":"base64","content":%q}`,
-				".github/workflows/"+name+".yml", base64.StdEncoding.EncodeToString([]byte(workflows[name])))
+			data := []byte(workflows[name])
+			hash := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...))
+			fmt.Fprintf(w, `{"type":"file","path":%q,"sha":"%x","encoding":"base64","content":%q}`,
+				".github/workflows/"+name+".yml", hash, base64.StdEncoding.EncodeToString(data))
 		case repository + "/actions/runs/14/jobs":
 			fmt.Fprint(w, `{"jobs":[]}`)
 		default:
