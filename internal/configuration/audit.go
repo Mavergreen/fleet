@@ -3,6 +3,7 @@ package configuration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,15 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 	evaluation, err := p.Evaluate(ctx, desired, observations)
 	if err != nil {
 		return AuditResult{}, err
+	}
+	// Recheck the requested revision so a moved HEAD cannot reuse the earlier audit.
+	current, err := p.Export(ctx, root, repository, revision)
+	if err != nil {
+		return AuditResult{}, fmt.Errorf("%w: could not recheck the audited source: %v", ErrStale, err)
+	}
+	if current.Revision != desired.Revision || current.SourceDigest != desired.SourceDigest ||
+		current.PolicyVersion != desired.PolicyVersion || !slices.Equal(current.Requirements, desired.Requirements) {
+		return AuditResult{}, fmt.Errorf("%w: audited source binding changed", ErrStale)
 	}
 	return AuditResult{Desired: desired, Observations: observations, Evaluation: evaluation, RepositoryID: repo.ID, Principal: principal}, nil
 }

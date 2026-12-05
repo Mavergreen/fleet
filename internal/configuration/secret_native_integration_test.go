@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -154,4 +155,57 @@ jobs:
 			}
 		})
 	}
+	t.Run("moved clean commit", func(t *testing.T) {
+		git := func(args ...string) (string, error) {
+			command := exec.Command("git", append([]string{"-C", root, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"}, args...)...)
+			out, err := command.CombinedOutput()
+			return strings.TrimSpace(string(out)), err
+		}
+		original, err := git("rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		originalTree, err := git("rev-parse", "HEAD^{tree}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		moved, err := git("commit-tree", originalTree, "-p", original, "-m", "move HEAD without changing the source tree")
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("audit attempted a provider write: %s", r.Method)
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			switch r.URL.Path {
+			case "/user":
+				if out, err := git("update-ref", "HEAD", moved, original); err != nil {
+					t.Errorf("move clean fixture: %v %s", err, out)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				fmt.Fprint(w, `{"id":7,"login":"operator"}`)
+			case "/repos/" + testRepo:
+				fmt.Fprintf(w, `{"id":123,"full_name":%q,"private":false,"allow_auto_merge":true}`, testRepo)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+		audit, err := Audit(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}), policy, root, testRepo, original, time.Now())
+		if !errors.Is(err, ErrStale) || audit.Evaluation.Complete || len(audit.Diagnostics) == 0 {
+			t.Fatalf("moved clean source returned configuration evidence: %+v %v", audit, err)
+		}
+		if tree, err := git("rev-parse", "HEAD^{tree}"); err != nil || tree != originalTree {
+			t.Fatalf("fixture changed the committed tree: %q %v", tree, err)
+		}
+		if head, err := git("rev-parse", "HEAD"); err != nil || head != moved {
+			t.Fatalf("fixture did not move HEAD: %q %v", head, err)
+		}
+		if checkout, err := git("status", "--porcelain"); err != nil || checkout != "" {
+			t.Fatalf("fixture left a dirty checkout: %q %v", checkout, err)
+		}
+	})
 }
