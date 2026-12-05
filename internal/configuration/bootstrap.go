@@ -46,11 +46,12 @@ type BootstrapCoverage struct {
 }
 
 type bootstrapIdentity struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"full_name"`
-	Default string `json:"default_branch"`
-	Head    string
-	Main    bool
+	ID          int64  `json:"id"`
+	Name        string `json:"full_name"`
+	Default     string `json:"default_branch"`
+	DefaultHead string `json:"-"`
+	Head        string
+	Main        bool
 }
 
 func (id bootstrapIdentity) snapshot(ref string) *BootstrapRefSnapshot {
@@ -83,6 +84,9 @@ func observeBootstrapIdentity(ctx context.Context, c ghapi.Client, base, reposit
 			return ErrProtocol
 		}
 		seen[row.Name] = true
+		if row.Name == out.Default {
+			out.DefaultHead = row.Commit.SHA
+		}
 		if row.Name == branch {
 			out.Head = row.Commit.SHA
 		}
@@ -93,6 +97,9 @@ func observeBootstrapIdentity(ctx context.Context, c ghapi.Client, base, reposit
 	})
 	if err != nil {
 		return bootstrapIdentity{}, err
+	}
+	if out.DefaultHead == "" {
+		return bootstrapIdentity{}, fmt.Errorf("%w: declared default branch is absent from the complete branch inventory", ErrProtocol)
 	}
 	return out, nil
 }

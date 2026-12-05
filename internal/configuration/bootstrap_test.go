@@ -18,7 +18,7 @@ import (
 type bootstrapPolicyRunner string
 
 func (r bootstrapPolicyRunner) Run(_ context.Context, args []string, input []byte) (RunResult, error) {
-	if len(args) != 7 || args[0] != "workflow-applicable" || args[2] != "push" || args[4] != "refs/heads/bootstrap" || args[6] != "refs/heads/bootstrap" {
+	if len(args) != 7 || args[0] != "workflow-applicable" || args[2] != "push" || args[4] != "refs/heads/bootstrap" || !lifecycleRef.MatchString(args[6]) {
 		return RunResult{}, ErrProtocol
 	}
 	if strings.Contains(string(input), "branches: [main]") {
@@ -29,7 +29,7 @@ func (r bootstrapPolicyRunner) Run(_ context.Context, args []string, input []byt
 	if r == "cannot-verify" {
 		status = 2
 	}
-	frame := fmt.Sprintf("schema\tshipyard-workflow-applicability/v1\nidentity\tsource-sha256\t%s\nidentity\tsource-revision\tsha256:%s\nidentity\tevent\tpush\nidentity\tref\trefs/heads/bootstrap\nidentity\tbase-ref\t\nidentity\tdefault-ref\trefs/heads/bootstrap\nidentity\tpaths-sha256\t-\napplicable\t%s\tfixture\nend\t8\n", digest, digest, r)
+	frame := fmt.Sprintf("schema\tshipyard-workflow-applicability/v1\nidentity\tsource-sha256\t%s\nidentity\tsource-revision\tsha256:%s\nidentity\tevent\tpush\nidentity\tref\trefs/heads/bootstrap\nidentity\tbase-ref\t\nidentity\tdefault-ref\t%s\nidentity\tpaths-sha256\t-\napplicable\t%s\tfixture\nend\t8\n", digest, digest, args[6], r)
 	return RunResult{Stdout: []byte(frame), ExitCode: status}, nil
 }
 
@@ -53,6 +53,9 @@ func TestBootstrapEvidenceBindsGreenPushToSourceAndRejectsUnavailable(t *testing
 		{"latest failure", "yes", "blocked"},
 		{"no successful job", "yes", "blocked"},
 		{"branches denied", "yes", "error"},
+		{"default absent from branch inventory", "yes", "error"},
+		{"default head moved", "yes", "error"},
+		{"another stable default branch", "yes", "pass"},
 		{"branch moved", "yes", "error"},
 		{"rerun after job inspection", "yes", "error"},
 		{"foreign head repository", "yes", "error"},
@@ -88,7 +91,16 @@ func TestBootstrapEvidenceBindsGreenPushToSourceAndRejectsUnavailable(t *testing
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/repos/o/product":
-					fmt.Fprint(w, `{"id":17,"full_name":"o/product","default_branch":"bootstrap"}`)
+					defaultBranch := "bootstrap"
+					switch tc.name {
+					case "main already exists":
+						defaultBranch = "main"
+					case "default absent from branch inventory":
+						defaultBranch = "missing"
+					case "default head moved", "another stable default branch":
+						defaultBranch = "main-preview"
+					}
+					fmt.Fprintf(w, `{"id":17,"full_name":"o/product","default_branch":%q}`, defaultBranch)
 				case "/repos/o/product/branches":
 					branchReads++
 					switch {
@@ -98,6 +110,8 @@ func TestBootstrapEvidenceBindsGreenPushToSourceAndRejectsUnavailable(t *testing
 						fmt.Fprintf(w, `[{"name":"main","commit":{"sha":%q}}]`, revision)
 					case tc.name == "branch moved" && branchReads == 2:
 						fmt.Fprintf(w, `[{"name":"bootstrap","commit":{"sha":%q}}]`, otherRevision)
+					case tc.name == "default head moved" && branchReads == 2:
+						fmt.Fprintf(w, `[{"name":"bootstrap","commit":{"sha":%q}},{"name":"main-preview","commit":{"sha":%q}}]`, revision, revision)
 					default:
 						fmt.Fprintf(w, `[{"name":"bootstrap","commit":{"sha":%q}},{"name":"main-preview","commit":{"sha":%q}}]`, revision, otherRevision)
 					}
