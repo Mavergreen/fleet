@@ -19,12 +19,14 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 		name, role, user string
 		protectionDenied bool
 		roleDrift        bool
+		bypassHidden     bool
 		code             int
 	}{
-		{"write-with-classic-protection", "write", "alice", false, false, 0},
-		{"maintain-and-unreadable-classic-protection", "maintain", "alice", true, false, 2},
-		{"wrong-user", "write", "bob", false, false, 1},
-		{"role-drift", "write", "alice", false, true, 1},
+		{"write-with-classic-protection", "write", "alice", false, false, false, 0},
+		{"maintain-and-unreadable-classic-protection", "maintain", "alice", true, false, false, 2},
+		{"wrong-user", "write", "bob", false, false, false, 1},
+		{"role-drift", "write", "alice", false, true, false, 1},
+		{"unreadable-ruleset-actors", "maintain", "alice", false, false, true, 2},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			const repo = "/repos/o/product"
@@ -55,7 +57,21 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 					}
 					fmt.Fprint(w, `{"enforce_admins":{"enabled":false},"required_status_checks":{"contexts":["build"],"checks":[{"context":"build","app_id":12}]}}`)
 				case repo + "/rules/branches/main":
-					fmt.Fprint(w, `[{"type":"pull_request","ruleset_id":75,"ruleset_source_type":"Organization","ruleset_source":"o"}]`)
+					fmt.Fprint(w, `[
+						{"type":"pull_request","ruleset_id":75,"ruleset_source_type":"Organization","ruleset_source":"o"},
+						{"type":"required_status_checks","ruleset_id":81,"ruleset_source_type":"Repository","ruleset_source":"o/product"}
+					]`)
+				case "/orgs/o/rulesets/75":
+					fmt.Fprint(w, `{"id":75,"source_type":"Organization","source":"o","target":"branch","enforcement":"active",
+						"bypass_actors":[{"actor_id":9,"actor_type":"User","bypass_mode":"pull_request"},
+							{"actor_id":77,"actor_type":"User","bypass_mode":"always"}]}`)
+				case repo + "/rulesets/81":
+					if scenario.bypassHidden {
+						fmt.Fprint(w, `{"id":81,"source_type":"Repository","source":"o/product","target":"branch","enforcement":"active"}`)
+						return
+					}
+					fmt.Fprint(w, `{"id":81,"source_type":"Repository","source":"o/product","target":"branch","enforcement":"active",
+						"bypass_actors":[{"actor_id":23,"actor_type":"RepositoryRole","bypass_mode":"always"}]}`)
 				default:
 					t.Errorf("unexpected collaborator review endpoint %s", r.URL)
 					w.WriteHeader(http.StatusNotFound)
@@ -90,10 +106,21 @@ func TestContributorPreflightBindsRoleAndReportsUnprovenBypass(t *testing.T) {
 			report := out.String()
 			for _, want := range []string{`"execution_authority": "none"`, `"repo_role": "` + scenario.role + `"`,
 				`"repository_id": 42`, `"collaborator_id": 9`, `"main_revision": "` + revision + `"`,
-				`"source_type": "Organization"`, `"ruleset_id": 75`, `"direct_push": "unproven"`} {
+				`"source_type": "Organization"`, `"ruleset_id": 75`, `"direct_push": "unproven"`,
+				`"source_type": "Repository"`, `"ruleset_id": 81`, `"bypass_mode": "pull_request"`} {
 				if !strings.Contains(report, want) {
 					t.Fatalf("missing %s: %s", want, report)
 				}
+			}
+			if strings.Contains(report, `"actor_id": 77`) {
+				t.Fatalf("unrelated user's bypass entry was disclosed: %s", report)
+			}
+			if scenario.bypassHidden {
+				if !strings.Contains(report, `"bypass_status": "cannot-read"`) || strings.Contains(report, `"actor_id": 23`) {
+					t.Fatalf("omitted bypass actors were guessed: %s", report)
+				}
+			} else if !strings.Contains(report, `"bypass_mode": "always"`) || !strings.Contains(report, `"actor_id": 23`) {
+				t.Fatalf("repository role candidate was lost: %s", report)
 			}
 			if scenario.protectionDenied &&
 				(!strings.Contains(report, `"classic_protection": "denied"`) || strings.Contains(report, `"classic_enforces_admins"`)) {

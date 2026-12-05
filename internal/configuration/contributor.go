@@ -12,10 +12,18 @@ import (
 	"github.com/Mavergreen/fleet/internal/ghapi"
 )
 
+type ContributorBypassCandidate struct {
+	ActorID   int64  `json:"actor_id"`
+	ActorType string `json:"actor_type"`
+	Mode      string `json:"bypass_mode"`
+}
+
 type ContributorRuleSource struct {
-	RulesetID  int64  `json:"ruleset_id"`
-	SourceType string `json:"source_type"`
-	Source     string `json:"source"`
+	RulesetID        int64                        `json:"ruleset_id"`
+	SourceType       string                       `json:"source_type"`
+	Source           string                       `json:"source"`
+	BypassStatus     ObservationStatus            `json:"bypass_status"`
+	BypassCandidates []ContributorBypassCandidate `json:"bypass_candidates,omitempty"`
 }
 
 type ContributorAccess struct {
@@ -146,7 +154,11 @@ func readContributorClassic(ctx context.Context, c ghapi.Client, base string, ou
 
 func readContributorRules(ctx context.Context, c ghapi.Client, base, repository string, out *ContributorAccess) {
 	owner, _, _ := strings.Cut(repository, "/")
-	sources := map[int64]ContributorRuleSource{}
+	type sourceKey struct {
+		id          int64
+		kind, owner string
+	}
+	sources := map[int64]sourceKey{}
 	err := ghapi.GetPagedCollection(ctx, c, base+"/rules/branches/main?per_page=100", ghapi.ArrayCollection, func(raw json.RawMessage) error {
 		var rule activeCheckRule
 		if err := json.Unmarshal(raw, &rule); err != nil {
@@ -157,7 +169,7 @@ func readContributorRules(ctx context.Context, c ghapi.Client, base, repository 
 				(rule.SourceType != "Repository" || !strings.EqualFold(rule.Source, repository)) {
 			return ErrProtocol
 		}
-		source := ContributorRuleSource{rule.RulesetID, rule.SourceType, rule.Source}
+		source := sourceKey{rule.RulesetID, rule.SourceType, rule.Source}
 		if existing, ok := sources[rule.RulesetID]; ok && existing != source {
 			return ErrProtocol
 		}
@@ -169,10 +181,74 @@ func readContributorRules(ctx context.Context, c ghapi.Client, base, repository 
 		return
 	}
 	for _, source := range sources {
-		out.RuleSources = append(out.RuleSources, source)
+		out.RuleSources = append(out.RuleSources, ContributorRuleSource{
+			RulesetID: source.id, SourceType: source.kind, Source: source.owner,
+		})
 	}
 	sort.Slice(out.RuleSources, func(i, j int) bool { return out.RuleSources[i].RulesetID < out.RuleSources[j].RulesetID })
 	out.BranchRules = Observed
+}
+
+func readContributorBypass(ctx context.Context, c ghapi.Client, base string, collaboratorID int64, source *ContributorRuleSource) {
+	path := fmt.Sprintf("%s/rulesets/%d?includes_parents=false", base, source.RulesetID)
+	if source.SourceType == "Organization" {
+		path = fmt.Sprintf("/orgs/%s/rulesets/%d", source.Source, source.RulesetID)
+	}
+	var details struct {
+		ID          int64  `json:"id"`
+		SourceType  string `json:"source_type"`
+		Source      string `json:"source"`
+		Target      string `json:"target"`
+		Enforcement string `json:"enforcement"`
+		Actors      *[]struct {
+			ID   *int64 `json:"actor_id"`
+			Type string `json:"actor_type"`
+			Mode string `json:"bypass_mode"`
+		} `json:"bypass_actors"`
+	}
+	if err := c.Get(ctx, path, &details); err != nil {
+		source.BypassStatus = readStatus(err)
+		return
+	}
+	source.BypassStatus = CannotRead
+	if details.ID != source.RulesetID || details.SourceType != source.SourceType ||
+		!strings.EqualFold(details.Source, source.Source) || details.Target != "branch" ||
+		details.Enforcement != "active" || details.Actors == nil {
+		return
+	}
+	type actorKey struct {
+		typ string
+		id  int64
+	}
+	seen := map[actorKey]bool{}
+	candidates := []ContributorBypassCandidate{}
+	for _, actor := range *details.Actors {
+		if actor.Mode != "always" && actor.Mode != "pull_request" && actor.Mode != "exempt" {
+			return
+		}
+		if actor.Type != "User" && actor.Type != "RepositoryRole" {
+			continue
+		}
+		if actor.ID == nil || *actor.ID <= 0 {
+			return
+		}
+		key := actorKey{actor.Type, *actor.ID}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		if actor.Type == "RepositoryRole" || *actor.ID == collaboratorID {
+			candidates = append(candidates, ContributorBypassCandidate{*actor.ID, actor.Type, actor.Mode})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].ActorType != candidates[j].ActorType {
+			return candidates[i].ActorType < candidates[j].ActorType
+		}
+		return candidates[i].ActorID < candidates[j].ActorID
+	})
+	source.BypassCandidates = candidates
+	source.BypassStatus = Observed
 }
 
 // ObserveContributorAccess reads a collaborator's effective role and current
@@ -202,6 +278,11 @@ func ObserveContributorAccess(ctx context.Context, c ghapi.Client, repository, l
 		out.ClassicProtection = Missing
 	}
 	readContributorRules(ctx, c, base, identity.Repository, &out)
+	bypassComplete := true
+	for i := range out.RuleSources {
+		readContributorBypass(ctx, c, base, identity.UserID, &out.RuleSources[i])
+		bypassComplete = bypassComplete && out.RuleSources[i].BypassStatus == Observed
+	}
 	final, err := readContributorIdentity(ctx, c, repository, login)
 	if err != nil {
 		return ContributorAccess{}, err
@@ -209,6 +290,6 @@ func ObserveContributorAccess(ctx context.Context, c ghapi.Client, repository, l
 	if final != identity {
 		return ContributorAccess{}, fmt.Errorf("collaborator role or repository branch changed during observation")
 	}
-	out.Complete = (out.ClassicProtection == Observed || out.ClassicProtection == Missing) && out.BranchRules == Observed
+	out.Complete = (out.ClassicProtection == Observed || out.ClassicProtection == Missing) && out.BranchRules == Observed && bypassComplete
 	return out, nil
 }

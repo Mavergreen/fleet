@@ -207,8 +207,13 @@ func observeContributorPreflight(ctx context.Context, e Env, root, repository, l
 		return result, err
 	}
 	for _, source := range result.RuleSources {
-		if _, err := fmt.Fprintf(e.Stdout, "%s ruleset %d from %s\n", source.SourceType, source.RulesetID, source.Source); err != nil {
+		if _, err := fmt.Fprintf(e.Stdout, "%s ruleset %d from %s, bypass actors %s\n", source.SourceType, source.RulesetID, source.Source, source.BypassStatus); err != nil {
 			return result, err
+		}
+		for _, actor := range source.BypassCandidates {
+			if _, err := fmt.Fprintf(e.Stdout, "  %s %d bypass mode %s\n", actor.ActorType, actor.ActorID, actor.Mode); err != nil {
+				return result, err
+			}
 		}
 	}
 	return result, nil
