@@ -54,7 +54,8 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 		return AuditResult{}, ErrProtocol
 	}
 	principal := Principal{Login: user.Login, ID: user.ID, Host: "github.com", TokenKind: "unknown"}
-	observations, err := Observe(ctx, c, desired, principal, now)
+	// Counted collections use the original provider through the diagnostic recorder.
+	observations, err := observe(ctx, c, recorder, desired, principal, now)
 	if err != nil {
 		return AuditResult{}, err
 	}

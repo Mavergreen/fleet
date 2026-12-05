@@ -36,7 +36,7 @@ func TestSecretObservationBindsSelectionAndShadowingWithoutValues(t *testing.T) 
 						fmt.Fprint(w, `{"message":"denied"}`)
 						return
 					}
-					fmt.Fprint(w, `{"secrets":[{"name":"SPARKLE_PRIVATE_KEY","visibility":"selected","value":"never-forward-this"}]}`)
+					fmt.Fprint(w, `{"total_count":1,"secrets":[{"name":"SPARKLE_PRIVATE_KEY","visibility":"selected","value":"never-forward-this"}]}`)
 				case "/orgs/Mavergreen/actions/secrets/SPARKLE_PRIVATE_KEY/repositories":
 					if tc.brokenPage {
 						if r.URL.Query().Get("page") == "2" {
@@ -46,15 +46,19 @@ func TestSecretObservationBindsSelectionAndShadowingWithoutValues(t *testing.T) 
 						w.Header().Set("Link", fmt.Sprintf(`<%s?page=2>; rel="next"`, "http://"+r.Host+r.URL.Path))
 					}
 					if tc.selected {
-						fmt.Fprint(w, `{"repositories":[{"id":123,"full_name":"Mavergreen/demo"}]}`)
+						total := 1
+						if tc.brokenPage {
+							total = 2
+						}
+						fmt.Fprintf(w, `{"total_count":%d,"repositories":[{"id":123,"full_name":"Mavergreen/demo"}]}`, total)
 					} else {
-						fmt.Fprint(w, `{"repositories":[]}`)
+						fmt.Fprint(w, `{"total_count":0,"repositories":[]}`)
 					}
 				case "/repos/Mavergreen/demo/actions/secrets":
 					if tc.shadow {
-						fmt.Fprint(w, `{"secrets":[{"name":"SPARKLE_PRIVATE_KEY"}]}`)
+						fmt.Fprint(w, `{"total_count":1,"secrets":[{"name":"SPARKLE_PRIVATE_KEY"}]}`)
 					} else {
-						fmt.Fprint(w, `{"secrets":[]}`)
+						fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 					}
 				default:
 					t.Errorf("unexpected endpoint: %s", r.URL.String())
@@ -91,6 +95,59 @@ func TestSecretObservationBindsSelectionAndShadowingWithoutValues(t *testing.T) 
 			}
 			if o.Status != Observed || json.Unmarshal([]byte(o.Value), &v) != nil || v.RepositoryID != 123 || v.Selected != tc.selected || v.Shadow != tc.shadow {
 				t.Fatalf("scope facts lost: %+v", o)
+			}
+		})
+	}
+}
+
+func TestSecretEligibilityRefusesIncompleteOrContradictoryCollections(t *testing.T) {
+	const (
+		repo     = "Mavergreen/demo"
+		orgList  = "/orgs/Mavergreen/actions/secrets"
+		selected = orgList + "/SPARKLE_PRIVATE_KEY/repositories"
+		repoList = "/repos/" + repo + "/actions/secrets"
+	)
+	for _, tc := range []struct {
+		name, endpoint, replacement string
+	}{
+		{"truncated organization list", orgList, `{"total_count":1,"secrets":[]}`},
+		{"truncated selected repositories", selected, `{"total_count":2,"repositories":[{"id":123,"full_name":"Mavergreen/demo"}]}`},
+		{"truncated repository secrets", repoList, `{"total_count":1,"secrets":[]}`},
+		{"wrong repository secret envelope", repoList, `{"total_count":0,"errors":[]}`},
+		{"repository secret count unavailable", repoList, `{"secrets":[]}`},
+		{"duplicate selected repository", selected, `{"total_count":2,"repositories":[{"id":7,"full_name":"Mavergreen/other"},{"id":7,"full_name":"Mavergreen/other"}]}`},
+		{"repo name bound to wrong ID", selected, `{"total_count":1,"repositories":[{"id":7,"full_name":"mavergreen/demo"}]}`},
+		{"duplicate repository secret", repoList, `{"total_count":2,"secrets":[{"name":"OTHER"},{"name":"other"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("secret audit attempted write: %s", r.Method)
+				}
+				if r.URL.Path == tc.endpoint {
+					fmt.Fprint(w, tc.replacement)
+					return
+				}
+				switch r.URL.Path {
+				case "/repos/" + repo:
+					fmt.Fprint(w, `{"id":123,"private":false}`)
+				case orgList:
+					fmt.Fprint(w, `{"total_count":1,"secrets":[{"name":"SPARKLE_PRIVATE_KEY","visibility":"selected"}]}`)
+				case selected:
+					fmt.Fprint(w, `{"total_count":1,"repositories":[{"id":123,"full_name":"Mavergreen/demo"}]}`)
+				case repoList:
+					fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
+				default:
+					t.Errorf("unexpected read %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			c := ghapi.New("fixture", ghapi.Options{BaseURL: server.URL})
+			d := Desired{Repository: repo, Requirements: []Requirement{{Rule: "secret", Subject: repo, Capability: "github-secret-eligibility", Desired: "organization"}}}
+			got, err := Observe(context.Background(), c, d, Principal{Login: "operator", Host: "github.com"}, time.Now())
+			if err != nil || len(got) != 1 || got[0].Status != CannotRead || got[0].Value != "" || got[0].Locator != tc.endpoint {
+				t.Fatalf("incomplete collection supplied policy facts: %+v, %v", got, err)
 			}
 		})
 	}

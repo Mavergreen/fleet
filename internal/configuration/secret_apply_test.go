@@ -104,21 +104,21 @@ func TestApplySecretGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 						return
 					}
 					if mode == "missing" {
-						fmt.Fprint(w, `{"secrets":[]}`)
+						fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 						return
 					}
 					visibility := "selected"
 					if mode == "wrong visibility" {
 						visibility = "private"
 					}
-					fmt.Fprintf(w, `{"secrets":[{"name":"SPARKLE_PRIVATE_KEY","visibility":%q}]}`, visibility)
+					fmt.Fprintf(w, `{"total_count":1,"secrets":[{"name":"SPARKLE_PRIVATE_KEY","visibility":%q}]}`, visibility)
 				case "/orgs/Mavergreen/actions/secrets/SPARKLE_PRIVATE_KEY/repositories":
 					var repos []map[string]any
 					for _, id := range []int64{8, 99, 123} {
 						if !selected[id] {
 							continue
 						}
-						name := "Mavergreen/other"
+						name := fmt.Sprintf("Mavergreen/other-%d", id)
 						if id == 123 {
 							name = testRepo
 						}
@@ -127,12 +127,12 @@ func TestApplySecretGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 					if repos == nil {
 						repos = []map[string]any{}
 					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"repositories": repos})
+					_ = json.NewEncoder(w).Encode(map[string]any{"total_count": len(repos), "repositories": repos})
 				case "/repos/" + testRepo + "/actions/secrets":
 					if mode == "shadow" {
-						fmt.Fprint(w, `{"secrets":[{"name":"SPARKLE_PRIVATE_KEY"}]}`)
+						fmt.Fprint(w, `{"total_count":1,"secrets":[{"name":"SPARKLE_PRIVATE_KEY"}]}`)
 					} else {
-						fmt.Fprint(w, `{"secrets":[]}`)
+						fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 					}
 				default:
 					t.Errorf("unexpected read %s", r.URL.Path)

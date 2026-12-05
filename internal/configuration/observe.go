@@ -48,6 +48,10 @@ func readStatus(err error) ObservationStatus {
 // repositories and assumes that list contains every expected private repository.
 // Provider failures are typed observations, not a successful empty audit.
 func Observe(ctx context.Context, c ghapi.Client, d Desired, principal Principal, now time.Time) ([]Observation, error) {
+	return observe(ctx, c, c, d, principal, now)
+}
+
+func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal Principal, now time.Time) ([]Observation, error) {
 	if c == nil || !validRepository(d.Repository) || principal.Login == "" || principal.Host == "" || now.IsZero() {
 		return nil, ErrProtocol
 	}
@@ -114,7 +118,7 @@ func Observe(ctx context.Context, c ghapi.Client, d Desired, principal Principal
 			if repoErr != nil {
 				o.Status = readStatus(repoErr)
 			} else if repository.ID > 0 && repository.Private != nil && r.Desired == "organization" {
-				o.Status, o.Value, o.Locator = observeSigningSecret(ctx, c, d.Repository, repository.ID, *repository.Private)
+				o.Status, o.Value, o.Locator = observeSigningSecret(ctx, counted, d.Repository, repository.ID, *repository.Private)
 			}
 		case "github-app-access":
 			if repoErr != nil {

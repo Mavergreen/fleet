@@ -72,11 +72,11 @@ func TestSecretInspectionPartialSSOIsNotMissingConfiguration(t *testing.T) {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("X-GitHub-SSO", "partial-results; organizations=9")
-		fmt.Fprint(w, `{"secrets":[]}`)
+		fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 	}))
 	defer server.Close()
 	recorder := newDiagnosticClient(ghapi.New("credential-do-not-report", ghapi.Options{BaseURL: server.URL}))
-	status, value, _ := observeSigningSecret(context.Background(), ghapi.NewMemo(recorder), "o/r", 17, false)
+	status, value, _ := observeSigningSecret(context.Background(), recorder, "o/r", 17, false)
 	if status != CannotRead || value != "" {
 		t.Fatalf("partial inspection became absence or scope evidence: %s %s", status, value)
 	}
