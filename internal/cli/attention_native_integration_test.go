@@ -56,7 +56,13 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		case repository + "/commits/" + pullHead + "/status":
 			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
 		case repository + "/issues":
-			fmt.Fprint(w, `[]`)
+			fmt.Fprint(w, `[{"number":2,"title":"Build instructions","created_at":"2026-12-02T00:00:00Z","user":{"login":"contributor","type":"User"}}]`)
+		case repository + "/issues/2/comments":
+			fmt.Fprint(w, `[
+				{"created_at":"2026-12-03T00:00:00Z","user":{"login":"maintainer","type":"User"}},
+				{"created_at":"2026-12-04T00:00:00Z","user":{"login":"contributor","type":"User"}},
+				{"created_at":"2026-12-05T00:00:00Z","user":{"login":"ci[bot]","type":"Bot"}}
+			]`)
 		case repository + "/actions/workflows":
 			fmt.Fprint(w, `{"workflows":[{"id":1,"name":"excluded","path":".github/workflows/excluded.yml","state":"active"},{"id":2,"name":"current","path":".github/workflows/current.yml","state":"active"}]}`)
 		case repository + "/actions/workflows/1/runs":
@@ -128,13 +134,19 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		t.Fatalf("invalid report %s: %v", out, err)
 	}
 	t.Log(out.String())
-	if report.Checked.PRs != 1 || report.Checked.Runs != 1 || len(report.Findings) != 2 {
+	if report.Checked.PRs != 1 || report.Checked.Issues != 1 || report.Checked.Runs != 1 || len(report.Findings) != 3 {
 		t.Fatalf("incomplete attention report: %s", out)
 	}
-	pr, ci := report.Findings[0], report.Findings[1]
+	findings := map[model.Kind]model.Finding{}
+	for _, finding := range report.Findings {
+		findings[finding.Kind] = finding
+	}
+	pr, ci, reply := findings[model.KindStuckPR], findings[model.KindRedWorkflow], findings[model.KindNeedsReply]
 	if pr.Kind != model.KindStuckPR || pr.Item != "demo#1" || !strings.Contains(pr.Why, "checks unproven") ||
 		ci.Kind != model.KindRedWorkflow || ci.Item != "demo:current" || !strings.HasSuffix(ci.URL, "/14") ||
-		!strings.Contains(ci.Why, "red 2 runs") || ci.Fix != "verify › Build pinned release" {
+		!strings.Contains(ci.Why, "red 2 runs") || ci.Fix != "verify › Build pinned release" ||
+		reply.Item != "demo#2" || !strings.Contains(reply.Why, "contributor spoke last") ||
+		!strings.HasPrefix(reply.Fix, "Suggested reply: “Thanks for following up.") {
 		t.Fatalf("wrong public attention findings: %s", out)
 	}
 }
