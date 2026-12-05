@@ -72,7 +72,10 @@ func item(repo string, n int) string { return fmt.Sprintf("%s#%d", repo, n) }
 // requested is reported by the retry package instead (see Collect).
 func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 	retryable := pr.Retryable
-	f := model.Finding{Repo: pr.Repo, Item: item(pr.Repo, pr.Number), URL: pr.URL, Kind: model.KindStuckPR}
+	f := model.Finding{
+		Repo: pr.Repo, Item: item(pr.Repo, pr.Number), URL: pr.URL,
+		Kind: model.KindStuckPR, PullRequestAuthor: pr.Author,
+	}
 
 	switch pr.Checks.State {
 	case "unproven":
@@ -99,6 +102,7 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 		default:
 			f.Why = "red " + age(d) + ", not retryable"
 			if names := failedCheckNames(pr.RedChecks); names != "" {
+				f.Blocker = "failed-current-head-check"
 				f.Why += "; failed checks: " + names
 			}
 			f.Fix = "open the failed checks on this pull request and address the first failing step"
@@ -111,6 +115,7 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 			f.Why = "green, unmerged " + age(d)
 			switch {
 			case pr.Mergeable != nil && !*pr.Mergeable:
+				f.Blocker = "merge-conflict"
 				f.Why += "; merge conflict"
 				f.Fix = "resolve the merge conflict against the pull request base branch"
 			case pr.Settled != nil && pr.Settled.State == "pending":

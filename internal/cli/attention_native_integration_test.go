@@ -30,6 +30,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 	const repository = "/repos/Mavergreen/demo"
 	const main = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const pullHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const renovateHead = "cccccccccccccccccccccccccccccccccccccccc"
 	workflows := map[string]string{
 		"excluded": "on:\n  push:\n    branches-ignore: [main]\njobs: {}\n",
 		"current":  "on:\n  push:\n    branches: [main]\njobs: {}\n",
@@ -51,10 +52,15 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		case repository + "/commits/main":
 			fmt.Fprintf(w, `{"sha":%q}`, main)
 		case repository + "/pulls":
-			fmt.Fprintf(w, `[{"number":1,"created_at":"2026-11-01T00:00:00Z","user":{"login":"contributor"},"head":{"sha":%q},"base":{"ref":"main"}}]`, pullHead)
+			fmt.Fprintf(w, `[
+				{"number":1,"created_at":"2026-11-01T00:00:00Z","user":{"login":"contributor"},"head":{"sha":%q},"base":{"ref":"main"}},
+				{"number":3,"html_url":"https://github.com/Mavergreen/demo/pull/3","created_at":"2026-11-01T00:00:00Z","user":{"login":"renovate[bot]","type":"Bot"},"head":{"sha":%q},"base":{"ref":"main"}}
+			]`, pullHead, renovateHead)
 		case repository + "/commits/" + pullHead + "/check-runs":
 			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
-		case repository + "/commits/" + pullHead + "/status":
+		case repository + "/commits/" + renovateHead + "/check-runs":
+			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":301,"head_sha":%q,"name":"Verify Swift tarball pins","status":"completed","conclusion":"failure","completed_at":"2026-12-01T00:00:00Z"}]}`, renovateHead)
+		case repository + "/commits/" + pullHead + "/status", repository + "/commits/" + renovateHead + "/status":
 			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
 		case repository + "/issues":
 			fmt.Fprint(w, `[{"number":2,"html_url":"https://github.com/Mavergreen/demo/issues/2","title":"Build instructions","created_at":"2026-12-02T00:00:00Z","user":{"login":"contributor","type":"User"}}]`)
@@ -135,14 +141,20 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		t.Fatalf("invalid report %s: %v", out, err)
 	}
 	t.Log(out.String())
-	if report.Checked.PRs != 1 || report.Checked.Issues != 1 || report.Checked.Runs != 1 || len(report.Findings) != 3 {
+	if report.Checked.PRs != 2 || report.Checked.Issues != 1 || report.Checked.Runs != 1 || len(report.Findings) != 4 {
 		t.Fatalf("incomplete attention report: %s", out)
 	}
-	findings := map[model.Kind]model.Finding{}
+	findings := map[string]model.Finding{}
 	for _, finding := range report.Findings {
-		findings[finding.Kind] = finding
+		findings[finding.Item] = finding
 	}
-	pr, ci, reply := findings[model.KindStuckPR], findings[model.KindRedWorkflow], findings[model.KindNeedsReply]
+	pr, ci, reply := findings["demo#1"], findings["demo:current"], findings["demo#2"]
+	renovate := findings["demo#3"]
+	if renovate.Kind != model.KindStuckPR || renovate.PullRequestAuthor != "renovate[bot]" ||
+		renovate.Blocker != "failed-current-head-check" || !strings.Contains(renovate.Why, "Verify Swift tarball pins") ||
+		renovate.Fix == "" || pr.Blocker != "" {
+		t.Fatalf("incorrectly classified Renovate blockers: %s", out)
+	}
 	if pr.Kind != model.KindStuckPR || pr.Item != "demo#1" || !strings.Contains(pr.Why, "checks unproven") ||
 		ci.Kind != model.KindRedWorkflow || ci.Item != "demo:current" || !strings.HasSuffix(ci.URL, "/14") ||
 		!strings.Contains(ci.Why, "red 2 runs") || ci.Fix != "verify › Build pinned release" ||
@@ -151,17 +163,27 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		t.Fatalf("wrong public attention findings: %s", out)
 	}
 	if os.Getenv("SHIPYARD_ATTENTION_REPORT_TEST") != "" {
-		cmd := exec.Command("sh", program, "attention-report", "--repo", "Mavergreen/demo")
-		cmd.Stdin = strings.NewReader(out.String())
-		native, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("native Shipyard attention report: %v\n%s", err, native)
+		for _, finding := range []struct {
+			args []string
+			row  string
+			fix  string
+		}{
+			{nil, "reply-suggested-only\tpass\thttps://github.com/Mavergreen/demo/issues/2", reply.Fix},
+			{[]string{"--finding", "renovate-diagnosis"}, "stuck-renovate-diagnosed\tpass\thttps://github.com/Mavergreen/demo/pull/3", renovate.Fix},
+		} {
+			args := append([]string{program, "attention-report", "--repo", "Mavergreen/demo"}, finding.args...)
+			cmd := exec.Command("sh", args...)
+			cmd.Stdin = strings.NewReader(out.String())
+			native, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("native Shipyard attention report: %v\n%s", err, native)
+			}
+			if !strings.Contains(string(native), "identity\texecution-authority\tnone\n") ||
+				!strings.Contains(string(native), "result\t"+finding.row+"\t") ||
+				!strings.Contains(string(native), finding.fix) {
+				t.Fatalf("native report lost the read-only finding: %s", native)
+			}
+			t.Log(string(native))
 		}
-		if !strings.Contains(string(native), "identity\texecution-authority\tnone\n") ||
-			!strings.Contains(string(native), "result\treply-suggested-only\tpass\thttps://github.com/Mavergreen/demo/issues/2\t") ||
-			!strings.Contains(string(native), reply.Fix) {
-			t.Fatalf("native report lost the read-only draft: %s", native)
-		}
-		t.Log(string(native))
 	}
 }

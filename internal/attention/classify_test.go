@@ -96,7 +96,7 @@ func TestGreenUnmergedSaysConflict(t *testing.T) {
 	no := false
 	p.Mergeable = &no
 	f, _ := ClassifyPR(p, now)
-	if !strings.Contains(f.Why, "merge conflict") || f.Fix != "resolve the merge conflict against the pull request base branch" {
+	if f.Blocker != "merge-conflict" || !strings.Contains(f.Why, "merge conflict") || f.Fix != "resolve the merge conflict against the pull request base branch" {
 		t.Fatalf("why = %q", f.Why)
 	}
 }

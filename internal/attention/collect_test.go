@@ -163,6 +163,10 @@ func TestAttentionFindsStuckRenovatePR(t *testing.T) {
 	if len(got) != 1 || got[0].Item != "rust#43" || got[0].URL != "https://github.com/Mavergreen/rust/pull/43" {
 		t.Fatalf("stuck: %+v", got)
 	}
+	if got[0].PullRequestAuthor != "renovate[bot]" || got[0].Blocker != "failed-current-head-check" ||
+		!strings.Contains(got[0].Why, "failed checks:") {
+		t.Fatalf("missing attributed Renovate diagnosis: %+v", got[0])
+	}
 	if want := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC); !got[0].Since.Equal(want) {
 		t.Fatalf("since %v", got[0].Since)
 	}

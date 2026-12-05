@@ -14,11 +14,13 @@ const (
 )
 
 type Finding struct {
-	Repo  string    `json:"repo"`
-	Item  string    `json:"item"`
-	URL   string    `json:"url"`
-	Kind  Kind      `json:"kind"`
-	Since time.Time `json:"since"`
-	Why   string    `json:"why"`
-	Fix   string    `json:"fix"`
+	Repo              string    `json:"repo"`
+	Item              string    `json:"item"`
+	URL               string    `json:"url"`
+	Kind              Kind      `json:"kind"`
+	Since             time.Time `json:"since"`
+	Why               string    `json:"why"`
+	Fix               string    `json:"fix"`
+	PullRequestAuthor string    `json:"pull_request_author,omitempty"`
+	Blocker           string    `json:"blocker,omitempty"`
 }
