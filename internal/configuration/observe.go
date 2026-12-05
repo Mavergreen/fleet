@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,6 +165,11 @@ func observeRepositoryTopics(ctx context.Context, c ghapi.Client, locator string
 		return readStatus(err), ""
 	}
 	if topics.Names == nil {
+		return CannotRead, ""
+	}
+	// Provider ordering is irrelevant to the set and its readback binding.
+	slices.Sort(*topics.Names)
+	if len(slices.Compact(*topics.Names)) != len(*topics.Names) {
 		return CannotRead, ""
 	}
 	data, err := json.Marshal(*topics.Names)

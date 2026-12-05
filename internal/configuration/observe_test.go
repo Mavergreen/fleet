@@ -167,7 +167,9 @@ func TestObserveTopicsSharesOneCompleteRead(t *testing.T) {
 		status ObservationStatus
 		value  string
 	}{
-		{200, `{"names":["macos","cli"]}`, Observed, `["macos","cli"]`},
+		{200, `{"names":["macos","cli"]}`, Observed, `["cli","macos"]`},
+		{200, `{"names":["cli","macos"]}`, Observed, `["cli","macos"]`},
+		{200, `{"names":["cli","macos","cli"]}`, CannotRead, ""},
 		{200, `{"names":[]}`, Observed, `[]`},
 		{200, `{"names":null}`, CannotRead, ""},
 		{403, `{"message":"forbidden"}`, Denied, ""},
