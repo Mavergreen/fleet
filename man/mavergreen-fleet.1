@@ -96,6 +96,17 @@ All reports carry execution authority
 .Ql none .
 No operation is executed, no contributor reply is posted, and no credentials
 are configured or refreshed.
+For
+.Cm review ,
+.Fl -collaborator Ar login
+can be paired with
+.Fl -authored-thread Ar issue:N Ns | Ns Ar pull:N .
+Fleet binds the thread to the named human account and preserves the provider's
+association, including repository collaborator and organization member as
+separate values. It reads the effective repository role separately.
+If that permission endpoint is unavailable, the thread receipt is retained
+and the access check returns 2. A receipt grants no authority and leaves
+grant source and direct push access unproven.
 .It Cm release-plan Op Fl -root Ar directory Fl -context Ar file
 Previews a release with fresh repository-specific published-release observations
 and trusted installed Shipyard policy. Standard output is a versioned native

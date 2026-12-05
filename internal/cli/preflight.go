@@ -5,12 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/Mavergreen/fleet/internal/configuration"
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME [--require-configured-check]] [--collaborator LOGIN]"
+const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME [--require-configured-check]] [--collaborator LOGIN [--authored-thread issue:N|pull:N]]"
 
 func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("preflight", flag.ContinueOnError)
@@ -25,6 +27,7 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	expectedHead := flags.String("expected-head", "", "exact pull request head revision")
 	checkContext := flags.String("check-context", "", "exact check name to attribute to one workflow job")
 	requireConfigured := flags.Bool("require-configured-check", false, "also bind the exact classic App context returned for main")
+	authoredThread := flags.String("authored-thread", "", "exact issue:N or pull:N authored by the named human")
 	collaborator := flags.String("collaborator", "", "named collaborator whose effective role is read")
 	usage := func() int {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, preflightUsage)
@@ -33,13 +36,15 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *repository == "" || (*operation != "setup" && *operation != "push" && *operation != "release" && *operation != "review") {
 		return usage()
 	}
-	bootstrap, producer, contributor := false, false, false
+	bootstrap, producer, contributor, thread := false, false, false, false
 	flags.Visit(func(selected *flag.Flag) {
 		switch selected.Name {
 		case "bootstrap-revision", "bootstrap-workflow":
 			bootstrap = true
 		case "pull-request", "expected-head", "check-context":
 			producer = true
+		case "authored-thread":
+			thread = true
 		case "collaborator":
 			contributor = true
 		}
@@ -53,6 +58,15 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if contributor && (bootstrap || producer || *operation != "review" || *ref != "refs/heads/main" || *collaborator == "") {
 		return usage()
 	}
+	threadKind, threadNumber := "", 0
+	if thread {
+		kind, raw, found := strings.Cut(*authoredThread, ":")
+		number, err := strconv.Atoi(raw)
+		if !contributor || !found || (kind != "issue" && kind != "pull") || err != nil || number <= 0 || strconv.Itoa(number) != raw {
+			return usage()
+		}
+		threadKind, threadNumber = kind, number
+	}
 	if *requireConfigured && !producer {
 		return usage()
 	}
@@ -60,6 +74,23 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	absolute, err := filepath.Abs(*root)
 	if err != nil {
 		return blocked(err)
+	}
+	if thread {
+		client, err := connectScoped(e, absolute)
+		if err != nil {
+			return blocked(err)
+		}
+		result, err := configuration.ObserveContributorThreadRole(ctx, client, *repository, *collaborator, threadKind, threadNumber)
+		if err != nil {
+			return blocked(err)
+		}
+		if err := renderContributorThreadRole(e, result, asJSON); err != nil {
+			return blocked(err)
+		}
+		if result.RoleStatus != configuration.Observed {
+			return 2
+		}
+		return 0
 	}
 	if contributor {
 		result, err := observeContributorPreflight(ctx, e, absolute, *repository, *collaborator, asJSON)
@@ -230,4 +261,26 @@ func observeContributorPreflight(ctx context.Context, e Env, root, repository, l
 		}
 	}
 	return result, nil
+}
+
+func renderContributorThreadRole(e Env, result configuration.ContributorThreadRole, asJSON bool) error {
+	if asJSON {
+		report := struct {
+			ExecutionAuthority string `json:"execution_authority"`
+			configuration.ContributorThreadRole
+		}{"none", result}
+		return render.JSON(e.Stdout, "preflight", report, e.Now())
+	}
+	if _, err := fmt.Fprintf(e.Stdout, "%s authored %s as %s\n", result.ActorLogin, result.ThreadURL, result.AuthorAssociation); err != nil {
+		return err
+	}
+	if result.RoleStatus == configuration.Observed {
+		if _, err := fmt.Fprintf(e.Stdout, "effective repository role %s\n", result.EffectiveRole); err != nil {
+			return err
+		}
+	} else if _, err := fmt.Fprintf(e.Stdout, "effective repository role blocked (%s)\n", result.RoleStatus); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(e.Stdout, "grant source unproven\ndirect push unproven\nexecution authority none")
+	return err
 }

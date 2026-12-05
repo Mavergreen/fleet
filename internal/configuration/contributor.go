@@ -56,6 +56,36 @@ type contributorIdentity struct {
 	Protected    bool
 }
 
+type contributorRole struct {
+	Base string `json:"permission"`
+	Name string `json:"role_name"`
+	User struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"user"`
+}
+
+func readContributorRole(ctx context.Context, c ghapi.Client, base, login string) (contributorRole, error) {
+	var role contributorRole
+	if err := c.Get(ctx, base+"/collaborators/"+login+"/permission", &role); err != nil {
+		return contributorRole{}, err
+	}
+	if role.User.ID <= 0 || !strings.EqualFold(role.User.Login, login) || role.User.Type != "User" ||
+		role.Name == "" || strings.ContainsFunc(role.Name, unicode.IsControl) {
+		return contributorRole{}, ErrProtocol
+	}
+	switch role.Base {
+	case "read", "write", "admin", "none":
+	default:
+		return contributorRole{}, ErrProtocol
+	}
+	if known, ok := map[string]string{"read": "read", "triage": "read", "write": "write", "maintain": "write", "admin": "admin", "none": "none"}[role.Name]; ok && known != role.Base {
+		return contributorRole{}, ErrProtocol
+	}
+	return role, nil
+}
+
 func readContributorIdentity(ctx context.Context, c ghapi.Client, repository, login string) (contributorIdentity, error) {
 	base := "/repos/" + repository
 	var repo struct {
@@ -69,29 +99,9 @@ func readContributorIdentity(ctx context.Context, c ghapi.Client, repository, lo
 	if repo.ID <= 0 || !strings.EqualFold(repo.Name, repository) || repo.Default != "main" {
 		return contributorIdentity{}, ErrProtocol
 	}
-	var role struct {
-		Base string `json:"permission"`
-		Name string `json:"role_name"`
-		User struct {
-			ID    int64  `json:"id"`
-			Login string `json:"login"`
-			Type  string `json:"type"`
-		} `json:"user"`
-	}
-	if err := c.Get(ctx, base+"/collaborators/"+login+"/permission", &role); err != nil {
+	role, err := readContributorRole(ctx, c, base, login)
+	if err != nil {
 		return contributorIdentity{}, err
-	}
-	if role.User.ID <= 0 || !strings.EqualFold(role.User.Login, login) || role.User.Type != "User" ||
-		role.Name == "" || strings.ContainsFunc(role.Name, unicode.IsControl) {
-		return contributorIdentity{}, ErrProtocol
-	}
-	switch role.Base {
-	case "read", "write", "admin", "none":
-	default:
-		return contributorIdentity{}, ErrProtocol
-	}
-	if known, ok := map[string]string{"read": "read", "triage": "read", "write": "write", "maintain": "write", "admin": "admin", "none": "none"}[role.Name]; ok && known != role.Base {
-		return contributorIdentity{}, ErrProtocol
 	}
 	var branch struct {
 		Name      string `json:"name"`
