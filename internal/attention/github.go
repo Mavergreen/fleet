@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/Mavergreen/fleet/internal/ghapi"
 )
 
 // The org enumeration below is shared with the retry package, so attention and
@@ -17,6 +15,12 @@ import (
 
 // ReadError names the endpoint that could not be read; its message is the
 // underlying error's.
+// githubReader gives attention only the API operations needed to read conversations and checks.
+type githubReader interface {
+	Get(context.Context, string, any) error
+	GetPaged(context.Context, string, func(json.RawMessage) error) error
+}
+
 type ReadError struct {
 	Path string
 	Err  error
@@ -35,7 +39,7 @@ type orgRepo struct {
 	} `json:"permissions"`
 }
 
-func listRepos(ctx context.Context, c ghapi.Client, org string) ([]orgRepo, error) {
+func listRepos(ctx context.Context, c githubReader, org string) ([]orgRepo, error) {
 	var repos []orgRepo
 	err := c.GetPaged(ctx, "/orgs/"+org+"/repos?type=public&per_page=100", func(raw json.RawMessage) error {
 		var rp orgRepo
@@ -54,7 +58,7 @@ func listRepos(ctx context.Context, c ghapi.Client, org string) ([]orgRepo, erro
 }
 
 // Repos lists the org's non-archived repos, sorted.
-func Repos(ctx context.Context, c ghapi.Client, org string) ([]string, error) {
+func Repos(ctx context.Context, c githubReader, org string) ([]string, error) {
 	rs, err := listRepos(ctx, c, org)
 	if err != nil {
 		return nil, err
@@ -69,7 +73,7 @@ func Repos(ctx context.Context, c ghapi.Client, org string) ([]string, error) {
 
 // Writable says which of the org's non-archived repos the token can push
 // to, from the same listing as Repos (so a memoized client reads it once).
-func Writable(ctx context.Context, c ghapi.Client, org string) (map[string]bool, error) {
+func Writable(ctx context.Context, c githubReader, org string) (map[string]bool, error) {
 	rs, err := listRepos(ctx, c, org)
 	if err != nil {
 		return nil, err
@@ -115,7 +119,7 @@ func (p Pull) FromFork() bool {
 }
 
 // OpenPulls lists a repo's open pull requests.
-func OpenPulls(ctx context.Context, c ghapi.Client, org, repo string) ([]Pull, error) {
+func OpenPulls(ctx context.Context, c githubReader, org, repo string) ([]Pull, error) {
 	path := base(org, repo) + "/pulls?state=open"
 	var pulls []Pull
 	err := c.GetPaged(ctx, path, func(raw json.RawMessage) error {
@@ -137,7 +141,7 @@ func OpenPulls(ctx context.Context, c ghapi.Client, org, repo string) ([]Pull, e
 // green only with affirmative successful evidence; empty, skipped and unknown
 // evidence is unproven. Since falls back to created when nothing has a time. The
 // ingredients-settled status is returned separately and never colours the head.
-func HeadChecks(ctx context.Context, c ghapi.Client, org, repo, sha string, created time.Time) (CheckState, *Status, error) {
+func HeadChecks(ctx context.Context, c githubReader, org, repo, sha string, created time.Time) (CheckState, *Status, error) {
 	cs, settled, _, err := HeadChecksDetail(ctx, c, org, repo, sha, created)
 	return cs, settled, err
 }
@@ -150,7 +154,7 @@ type RedCheck struct {
 }
 
 // HeadChecksDetail is HeadChecks plus the red items that made the head red.
-func HeadChecksDetail(ctx context.Context, c ghapi.Client, org, repo, sha string, created time.Time) (CheckState, *Status, []RedCheck, error) {
+func HeadChecksDetail(ctx context.Context, c githubReader, org, repo, sha string, created time.Time) (CheckState, *Status, []RedCheck, error) {
 	crPath := fmt.Sprintf("%s/commits/%s/check-runs?per_page=100", base(org, repo), sha)
 	type checkRun struct {
 		Name       string `json:"name"`
@@ -341,7 +345,7 @@ func streakOf(runs []Run) Streak {
 // LatestRuns returns, for each active workflow (sorted by ID), its newest run
 // on main and newest scheduled run. A failure to list workflows is returned as
 // err; failures of single run queries are returned in unread and skipped.
-func LatestRuns(ctx context.Context, c ghapi.Client, org, repo string, policies ...RunApplicability) (wrs []WorkflowRuns, unread []error, err error) {
+func LatestRuns(ctx context.Context, c githubReader, org, repo string, policies ...RunApplicability) (wrs []WorkflowRuns, unread []error, err error) {
 	wpath := base(org, repo) + "/actions/workflows"
 	var active []Workflow
 	err = c.GetPaged(ctx, wpath, func(raw json.RawMessage) error {
@@ -411,7 +415,7 @@ var genericExit = regexp.MustCompile(`^Process completed with exit code \d+\.?$`
 // failure annotation on that job that says more than its exit code (first non-blank line
 // only). job is "" when no step failed. A jobs read error comes back as err; an
 // annotations read error comes back as err with job and step filled in.
-func FailingStep(ctx context.Context, c ghapi.Client, org, repo string, runID int64) (job, step, msg string, err error) {
+func FailingStep(ctx context.Context, c githubReader, org, repo string, runID int64) (job, step, msg string, err error) {
 	jpath := fmt.Sprintf("%s/actions/runs/%d/jobs?per_page=100", base(org, repo), runID)
 	// Paged: a big matrix run's failing job can be past the first 100.
 	var jobID int64

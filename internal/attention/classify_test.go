@@ -24,6 +24,16 @@ func TestRedOver24hNotRetryableIsStuck(t *testing.T) {
 	}
 }
 
+func TestNonretryableFindingNamesFailedCurrentHeadChecks(t *testing.T) {
+	p := pr("red", 25*time.Hour)
+	p.RedChecks = []RedCheck{{Name: "Verify Swift tarball pins"}, {Name: "Verify Swift tarball pins"}, {Name: "build/linux"}}
+	f, ok := ClassifyPR(p, now)
+	if !ok || strings.Count(f.Why, "Verify Swift tarball pins") != 1 || !strings.Contains(f.Why, "build/linux") ||
+		f.Fix != "open the failed checks on this pull request and address the first failing step" {
+		t.Fatalf("missing concrete diagnosis: %+v", f)
+	}
+}
+
 func TestRedUnder24hIsNotStuck(t *testing.T) {
 	if _, ok := ClassifyPR(pr("red", 23*time.Hour), now); ok {
 		t.Fatal("unexpected finding")
@@ -76,7 +86,7 @@ func TestGreenUnmergedSaysSettledPending(t *testing.T) {
 	p := pr("green", 25*time.Hour)
 	p.Settled = &Status{State: "pending", Description: "waiting on clang-22"}
 	f, _ := ClassifyPR(p, now)
-	if !strings.Contains(f.Why, "ingredients-settled pending: waiting on clang-22") {
+	if !strings.Contains(f.Why, "ingredients-settled pending: waiting on clang-22") || f.Fix != "check the ingredient publication and settle observation named by the status" {
 		t.Fatalf("why = %q", f.Why)
 	}
 }
@@ -86,7 +96,7 @@ func TestGreenUnmergedSaysConflict(t *testing.T) {
 	no := false
 	p.Mergeable = &no
 	f, _ := ClassifyPR(p, now)
-	if !strings.Contains(f.Why, "merge conflict") {
+	if !strings.Contains(f.Why, "merge conflict") || f.Fix != "resolve the merge conflict against the pull request base branch" {
 		t.Fatalf("why = %q", f.Why)
 	}
 }
@@ -102,9 +112,31 @@ func TestNeedsReplyFromOutsider(t *testing.T) {
 	}
 }
 
+func TestReplyDraftAddressesTheKindOfThread(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		pr       bool
+		followup bool
+		want     string
+	}{
+		{"issue", false, false, "report"},
+		{"pull request", true, false, "pull request"},
+		{"follow-up", true, true, "following up"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			thread := th()
+			thread.IsPR, thread.IsFollowUp = tc.pr, tc.followup
+			finding, ok := NeedsReply(thread, "schmonz")
+			if !ok || !strings.Contains(finding.Fix, "Suggested reply:") || !strings.Contains(finding.Fix, tc.want) {
+				t.Fatalf("got %+v, want a %s reply draft", finding, tc.want)
+			}
+		})
+	}
+}
+
 func TestNoReplyNeededWhenMaintainerSpokeLast(t *testing.T) {
 	x := th()
-	x.LastCommenter = "schmonz"
+	x.LastCommenter = "Schmonz"
 	if _, ok := NeedsReply(x, "schmonz"); ok {
 		t.Fatal("unexpected finding")
 	}

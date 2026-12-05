@@ -45,28 +45,44 @@ func TestShipyardPolicyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Requirements) != 10 {
+	wantVerdicts := map[string]string{
+		"automerge-enabled":           "fail",
+		"repo-public":                 "pass",
+		"github-required-checks":      "blocked",
+		"remote-audit":                "not-applicable",
+		"org-secret-only":             "pass",
+		"github-actions-policy":       "pass",
+		"github-topics":               "pass",
+		"repository-family-topics":    "pass",
+		"repository-kind-topic":       "pass",
+		"repository-topic-validity":   "pass",
+		"repository-topics-exemption": "pass",
+		"repository-subject-topics":   "pass",
+	}
+	if len(d.Requirements) != len(wantVerdicts) {
 		t.Fatalf("incomplete baseline: %+v", d.Requirements)
 	}
 	obs := []Observation{}
 	for _, r := range d.Requirements {
 		v := "unavailable"
+		locator := "/repos/Mavergreen/demo"
 		switch r.Capability {
 		case "github-automerge":
 			v = "false"
 		case "github-repository-visibility":
 			v = "public"
+		case "github-required-checks":
+			v = `{"schema":"github-required-check-metadata/v1","repository_id":123,"branch":"main","legacy":{"strict":false,"contexts":[],"checks":[]},"rules":[]}`
+			locator = "required-check-metadata:Mavergreen/demo/main"
 		case "github-organization-secret-shadowing":
 			v = "[]"
+			locator += "/actions/secrets"
+		case "github-actions-policy":
+			v = "read-no-approve"
+			locator += "/actions/permissions/workflow"
 		case "github-topics":
 			v = `["mavergreen","mavericks","macos","osx","retrocomputing","cli"]`
-		}
-		locator := "/repos/Mavergreen/demo"
-		switch r.Capability {
-		case "github-topics":
 			locator += "/topics"
-		case "github-organization-secret-shadowing":
-			locator += "/actions/secrets"
 		}
 		obs = append(obs, Observation{Rule: r.Rule, Subject: r.Subject, Principal: "operator", Status: Observed, Value: v, Locator: locator, SampledAt: "2026-12-02T00:00:00Z"})
 	}
@@ -74,25 +90,17 @@ func TestShipyardPolicyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Complete || len(e.Verdicts) != 10 || len(e.Operations) != 1 || e.Operations[0].Name != "set-repository-automerge" {
+	if e.Complete || len(e.Verdicts) != len(wantVerdicts) || len(e.Operations) != 1 || e.Operations[0].Name != "set-repository-automerge" {
 		t.Fatalf("unsafe or incomplete evaluation: %+v", e)
 	}
-	wantPass := map[string]bool{
-		"org-secret-only":             true,
-		"repo-public":                 true,
-		"github-topics":               true,
-		"repository-family-topics":    true,
-		"repository-kind-topic":       true,
-		"repository-topic-validity":   true,
-		"repository-topics-exemption": true,
-	}
 	for _, verdict := range e.Verdicts {
-		if verdict.Status == "pass" {
-			delete(wantPass, verdict.Rule)
+		if wantVerdicts[verdict.Rule] != verdict.Status {
+			t.Errorf("%s verdict = %s, want %s", verdict.Rule, verdict.Status, wantVerdicts[verdict.Rule])
 		}
+		delete(wantVerdicts, verdict.Rule)
 	}
-	if len(wantPass) != 0 {
-		t.Fatalf("native verdicts did not pass: %v", wantPass)
+	if len(wantVerdicts) != 0 {
+		t.Fatalf("missing native verdicts: %v", wantVerdicts)
 	}
 	plan, err := BuildPlan(d, obs, e, 123, "operator", 7)
 	if err != nil {

@@ -3,6 +3,8 @@ package attention
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Mavergreen/fleet/internal/model"
@@ -28,6 +30,7 @@ type PR struct {
 	Body      string
 	CreatedAt time.Time
 	Checks    CheckState
+	RedChecks []RedCheck
 	Mergeable *bool
 	Settled   *Status
 	// Retryable: remediate would retry the red head, with RetryPattern.
@@ -45,6 +48,7 @@ type Thread struct {
 	LastCommenter string
 	LastActivity  time.Time
 	IsPR          bool
+	IsFollowUp    bool
 }
 
 // Age formats a duration the way findings do.
@@ -94,7 +98,10 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 			f.Fix = "run mavergreen-fleet remediate"
 		default:
 			f.Why = "red " + age(d) + ", not retryable"
-			f.Fix = "diagnose the failure; declare a retryable deviation if it is a known flake"
+			if names := failedCheckNames(pr.RedChecks); names != "" {
+				f.Why += "; failed checks: " + names
+			}
+			f.Fix = "open the failed checks on this pull request and address the first failing step"
 		}
 		return f, true
 	case "green":
@@ -102,28 +109,56 @@ func ClassifyPR(pr PR, now time.Time) (model.Finding, bool) {
 		if d > stuckAfter {
 			f.Since = pr.Checks.Since
 			f.Why = "green, unmerged " + age(d)
-			if pr.Mergeable != nil && !*pr.Mergeable {
+			switch {
+			case pr.Mergeable != nil && !*pr.Mergeable:
 				f.Why += "; merge conflict"
-			}
-			if pr.Settled != nil && pr.Settled.State == "pending" {
+				f.Fix = "resolve the merge conflict against the pull request base branch"
+			case pr.Settled != nil && pr.Settled.State == "pending":
 				f.Why += "; ingredients-settled pending: " + pr.Settled.Description
+				f.Fix = "check the ingredient publication and settle observation named by the status"
+			default:
+				f.Fix = "check auto-merge and branch protection (audit-repo-settings.sh)"
 			}
-			f.Fix = "check auto-merge and branch protection (audit-repo-settings.sh)"
 			return f, true
 		}
 	}
 	return model.Finding{}, false
 }
 
+func failedCheckNames(checks []RedCheck) string {
+	seen := make(map[string]bool)
+	var names []string
+	for _, check := range checks {
+		name := strings.TrimSpace(check.Name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if len(names) == 3 {
+			names = append(names, "…")
+			break
+		}
+		names = append(names, strconv.Quote(name))
+	}
+	return strings.Join(names, ", ")
+}
+
 // NeedsReply reports an open human thread whose last word was not the maintainer's.
 func NeedsReply(t Thread, maintainer string) (model.Finding, bool) {
-	if t.AuthorIsBot || t.Title == "Dependency Dashboard" || t.LastCommenter == maintainer {
+	if t.AuthorIsBot || t.Title == "Dependency Dashboard" || t.LastCommenter == "" || strings.EqualFold(t.LastCommenter, maintainer) {
 		return model.Finding{}, false
+	}
+	draft := "Thanks for the report. I’ll take a look and let you know what I find."
+	switch {
+	case t.IsFollowUp:
+		draft = "Thanks for following up. I’ll read through the thread and respond to your latest comment."
+	case t.IsPR:
+		draft = "Thanks for the pull request. I’ll review the change and follow up here."
 	}
 	return model.Finding{
 		Repo: t.Repo, Item: item(t.Repo, t.Number), URL: t.URL,
 		Kind: model.KindNeedsReply, Since: t.LastActivity,
 		Why: fmt.Sprintf("%s spoke last; no reply from %s", t.LastCommenter, maintainer),
-		Fix: "reply (fleet never posts for you)",
+		Fix: "Suggested reply: “" + draft + "”",
 	}, true
 }

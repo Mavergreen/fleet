@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,7 +63,7 @@ func TestNativeConfigureBridge(t *testing.T) {
 		case "/user":
 			fmt.Fprint(w, `{"id":7,"login":"operator"}`)
 		case "/repos/Mavergreen/demo":
-			fmt.Fprint(w, `{"id":123,"full_name":"Mavergreen/demo","allow_auto_merge":true,"private":false}`)
+			fmt.Fprint(w, `{"id":123,"full_name":"Mavergreen/demo","allow_auto_merge":true,"private":false,"visibility":"public"}`)
 		case "/orgs/Mavergreen/installations":
 			fmt.Fprint(w, `{"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":"Mavergreen","type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":"all","permissions":{"contents":"write","metadata":"read"},"suspended_at":null}]}`)
 		case "/repos/Mavergreen/demo/actions/secrets":
@@ -122,6 +123,7 @@ jobs:
 				if out, err := exec.Command("/bin/cp", "-pR", scripts, selected).CombinedOutput(); err != nil {
 					t.Fatalf("copy: %v %s", err, out)
 				}
+				copyNativePolicyCheckoutData(t, scripts, root)
 			}
 			git := func(args ...string) {
 				t.Helper()
@@ -178,5 +180,67 @@ exec "$FLEET_NATIVE_TEST_BINARY" -test.run=^TestNativeConfigureBridge$ -- "$@"
 	}
 	if writes.Load() != 0 {
 		t.Fatalf("audit attempted %d writes", writes.Load())
+	}
+}
+
+// The checkout prerequisite verifies that repository-selected policy keeps the
+// suites named by its registry and the canonical preset beside its Renovate pin.
+// Installed policy continues to use the external
+// bridge case because its package does not carry the source test tree.
+func copyNativePolicyCheckoutData(t *testing.T, scripts, root string) {
+	t.Helper()
+	source := filepath.Dir(scripts)
+	if _, err := os.Stat(filepath.Join(source, "tests")); os.IsNotExist(err) {
+		t.Skip("self-selected policy fixture requires the Shipyard source checkout")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(scripts, "renovate.pin")); err == nil {
+		copyNativePolicyFile(t, source, root, "default.json")
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	registry, err := os.ReadFile(filepath.Join(scripts, "policy", "registry.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := make(map[string]bool)
+	for _, line := range strings.Split(string(registry), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 12 || fields[7] != "implemented" {
+			continue
+		}
+		path := fields[11]
+		if !fs.ValidPath(path) || !strings.HasPrefix(path, "tests/") {
+			t.Fatalf("invalid registered suite path %q", path)
+		}
+		if copied[path] {
+			continue
+		}
+		copied[path] = true
+		copyNativePolicyFile(t, source, root, path)
+	}
+}
+
+func copyNativePolicyFile(t *testing.T, source, root, path string) {
+	t.Helper()
+	from := filepath.Join(source, filepath.FromSlash(path))
+	to := filepath.Join(root, filepath.FromSlash(path))
+	file, err := os.Lstat(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !file.Mode().IsRegular() {
+		t.Fatalf("native checkout fixture input %s is not a regular file", path)
+	}
+	body, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, body, file.Mode().Perm()); err != nil {
+		t.Fatal(err)
 	}
 }

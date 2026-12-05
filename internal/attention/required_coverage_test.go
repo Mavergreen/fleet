@@ -52,7 +52,7 @@ func TestRequiredContextAbsentIsNotGreen(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/issues"):
 					fmt.Fprint(w, `[]`)
 				case strings.HasSuffix(r.URL.Path, "/pulls/1"):
-					fmt.Fprint(w, `{"mergeable":true}`)
+					fmt.Fprint(w, `{"mergeable":true,"head":{"sha":"current"},"base":{"ref":"main"}}`)
 				default:
 					t.Errorf("unexpected read %s", r.URL.String())
 					w.WriteHeader(404)

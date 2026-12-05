@@ -99,10 +99,6 @@ func (f *fake) GetPaged(_ context.Context, p string, each func(json.RawMessage) 
 	}
 	return nil
 }
-func (f *fake) GetRaw(context.Context, string) ([]byte, error) { return nil, nil }
-func (f *fake) Patch(context.Context, string, any, any) error  { return nil }
-func (f *fake) Post(context.Context, string, any, any) error   { return nil }
-
 func routes() map[string]string {
 	m := map[string]string{
 		"/user": "user.json",
@@ -171,7 +167,7 @@ func TestAttentionFindsStuckRenovatePR(t *testing.T) {
 		t.Fatalf("since %v", got[0].Since)
 	}
 	nr := byKind(fs, model.KindNeedsReply)
-	if len(nr) != 1 || nr[0].Item != "rust#50" || !strings.Contains(nr[0].Why, "outsider") {
+	if len(nr) != 1 || nr[0].Item != "rust#50" || !strings.Contains(nr[0].Why, "outsider") || !strings.Contains(nr[0].Fix, "following up") {
 		t.Fatalf("needs-reply (bot last commenter must be ignored): %+v", nr)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Mavergreen/fleet/internal/ghapi"
 	"github.com/Mavergreen/fleet/internal/model"
 	"github.com/Mavergreen/fleet/internal/render"
 )
@@ -45,7 +44,7 @@ const settledContext = "ingredients-settled"
 // Collect reads the org and returns findings plus what was checked. An empty
 // maintainer is taken from GET /user. Per-endpoint failures become cannot-read
 // findings; only failures that prevent any work (repo list, identity) are errors.
-func Collect(ctx context.Context, c ghapi.Client, org, maintainer string, r Retry, now time.Time, policies ...RunApplicability) ([]model.Finding, render.Checked, error) {
+func Collect(ctx context.Context, c githubReader, org, maintainer string, r Retry, now time.Time, policies ...RunApplicability) ([]model.Finding, render.Checked, error) {
 	if maintainer == "" {
 		var u user
 		if err := c.Get(ctx, "/user", &u); err != nil {
@@ -87,7 +86,7 @@ type repoResult struct {
 
 type repoCollector struct {
 	ctx        context.Context
-	c          ghapi.Client
+	c          githubReader
 	org, repo  string
 	maintainer string
 	r          Retry
@@ -113,7 +112,7 @@ func (rc *repoCollector) unreadErr(what string, err error) {
 	rc.unread(what, err)
 }
 
-func collectRepo(ctx context.Context, c ghapi.Client, org, repo, maintainer string, r Retry, now time.Time, policies ...RunApplicability) repoResult {
+func collectRepo(ctx context.Context, c githubReader, org, repo, maintainer string, r Retry, now time.Time, policies ...RunApplicability) repoResult {
 	rc := &repoCollector{ctx: ctx, c: c, org: org, repo: repo, maintainer: maintainer, r: r, now: now, policies: policies}
 	// Retries fleet already requested come first: such a PR is reported by
 	// its retry finding, not again by its red or green age.
@@ -149,12 +148,12 @@ func (rc *repoCollector) pulls() {
 		if rc.retrying[item(rc.repo, pr.Number)] {
 			continue // its retry finding speaks for it
 		}
-		cs, settled, err := HeadChecks(rc.ctx, rc.c, rc.org, rc.repo, p.Head.SHA, p.CreatedAt)
+		cs, settled, reds, err := HeadChecksDetail(rc.ctx, rc.c, rc.org, rc.repo, p.Head.SHA, p.CreatedAt)
 		if err != nil {
 			rc.unreadErr("checks for "+item(rc.repo, p.Number), err)
 			continue
 		}
-		pr.Checks, pr.Settled = cs, settled
+		pr.Checks, pr.Settled, pr.RedChecks = cs, settled, reds
 		if pr.Checks.State == "green" && len(rc.policies) > 0 {
 			coverage, ok := rc.policies[0].(HeadCoverage)
 			if len(rc.policies) != 1 || !ok {
@@ -184,10 +183,14 @@ func (rc *repoCollector) pulls() {
 			// mergeable is only worth a call when it could appear in a finding
 			ppath := fmt.Sprintf("%s/pulls/%d", rc.base(), pr.Number)
 			var full struct {
+				Pull
 				Mergeable *bool `json:"mergeable"`
 			}
 			if err := rc.c.Get(rc.ctx, ppath, &full); err != nil {
 				rc.unread(ppath, err)
+			} else if full.Head.SHA != p.Head.SHA || full.Base.Ref != p.Base.Ref {
+				rc.unread(ppath, errors.New("pull request changed during check collection"))
+				continue
 			} else {
 				pr.Mergeable = full.Mergeable
 			}
@@ -243,8 +246,9 @@ func (rc *repoCollector) issues() {
 			if err := json.Unmarshal(raw, &cm); err != nil {
 				return err
 			}
-			if !cm.User.isBot() { // a bot is never the person waiting
+			if !cm.User.isBot() && cm.User.Login != "" && !cm.CreatedAt.Before(t.LastActivity) {
 				t.LastCommenter, t.LastActivity = cm.User.Login, cm.CreatedAt
+				t.IsFollowUp = true
 			}
 			return nil
 		})

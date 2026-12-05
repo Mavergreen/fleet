@@ -88,10 +88,10 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.Desired.Requirements) != 11 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
+	if len(audit.Desired.Requirements) != 13 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
 		t.Fatalf("native App intent or full requirements lost: %+v", audit.Evaluation)
 	}
-	blocked, appFail := false, false
+	blocked, auditInapplicable, appFail := false, false, false
 	for _, v := range audit.Evaluation.Verdicts {
 		if v.Rule == "github-required-checks" && v.Status == "blocked" {
 			if !strings.Contains(v.Observed, `"state":"no-check-runs"`) {
@@ -99,11 +99,14 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 			}
 			blocked = true
 		}
+		if v.Rule == "remote-audit" && v.Status == "not-applicable" && v.Remedy == "no-source-declared-required-contexts" {
+			auditInapplicable = true
+		}
 		if v.Rule == "github-app-access" && v.Status == "fail" {
 			appFail = true
 		}
 	}
-	if !blocked || !appFail {
+	if !blocked || !auditInapplicable || !appFail {
 		t.Fatalf("native domain outcomes lost: %+v", audit.Evaluation.Verdicts)
 	}
 	plan, err := audit.Plan()
