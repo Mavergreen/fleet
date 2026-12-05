@@ -92,3 +92,54 @@ func TestLatestRunsUsesCurrentWorkflowApplicabilityRatherThanAge(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestRunsFindsNewestApplicableEventAndStreak(t *testing.T) {
+	for _, indeterminate := range []bool{false, true} {
+		t.Run(fmt.Sprint(indeterminate), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/actions/workflows"):
+					fmt.Fprint(w, `{"workflows":[{"id":1,"name":"ci","path":".github/workflows/ci.yml","state":"active"}]}`)
+				case r.URL.Query().Get("event") == "schedule":
+					fmt.Fprint(w, `{"workflow_runs":[]}`)
+				default:
+					fmt.Fprint(w, `{"workflow_runs":[
+						{"id":15,"event":"workflow_dispatch","head_branch":"main","status":"completed","conclusion":"success"},
+						{"id":14,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","updated_at":"2026-12-04T04:00:00Z"},
+						{"id":13,"event":"workflow_dispatch","head_branch":"main","status":"completed","conclusion":"success"},
+						{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","updated_at":"2026-12-04T02:00:00Z"},
+						{"id":11,"event":"push","head_branch":"main","status":"completed","conclusion":"success"}
+					]}`)
+				}
+			}))
+			defer server.Close()
+			calls := map[string]int{}
+			policy := applicabilityFunc(func(_ context.Context, _, _, _, event, branch string) (bool, error) {
+				if branch != "main" {
+					t.Fatalf("lost branch: %s", branch)
+				}
+				calls[event]++
+				if event == "workflow_dispatch" && indeterminate {
+					return false, fmt.Errorf("source unavailable")
+				}
+				return event == "push", nil
+			})
+			rows, unread, err := LatestRuns(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}), "o", "r", policy)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("query returned %+v, %v", rows, err)
+			}
+			if indeterminate {
+				if len(unread) != 1 || len(rows[0].Runs) != 0 || calls["push"] != 0 {
+					t.Fatalf("unknown newer run certified an older one: %+v, %+v, %+v", rows, unread, calls)
+				}
+				return
+			}
+			if len(unread) != 0 || len(rows[0].Runs) != 1 || rows[0].Runs[0].ID != 14 ||
+				len(rows[0].Streaks) != 1 || rows[0].Streaks[0].Count != 2 ||
+				calls["workflow_dispatch"] != 1 || calls["push"] != 1 {
+				t.Fatalf("excluded events hid or contaminated a streak: %+v, %+v, %+v", rows, unread, calls)
+			}
+		})
+	}
+}

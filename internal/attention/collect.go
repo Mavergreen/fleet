@@ -278,8 +278,8 @@ func (rc *repoCollector) issues() {
 	}
 }
 
-// workflows flags each active workflow whose newest run on main, or newest
-// scheduled run, did not succeed. Newest-first means one run per query is enough.
+// workflows flags each active workflow whose newest applicable run on main
+// or newest applicable scheduled run failed.
 func (rc *repoCollector) workflows() {
 	wrs, unread, err := LatestRuns(rc.ctx, rc.c, rc.org, rc.repo, rc.policies...)
 	if err != nil {

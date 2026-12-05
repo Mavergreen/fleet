@@ -321,9 +321,9 @@ type WorkflowRuns struct {
 // the cost of one request, the same as reading only the newest.
 const runsPerQuery = 30
 
-// Streak counts consecutive failed runs, newest first. Capped means every run
-// read failed, so the true count is at least Count. Since is when the oldest
-// of them finished.
+// Streak counts consecutive applicable failed runs, newest first. Capped means
+// the observation ends before we can verify a break in the streak. Since is
+// when the oldest verified failure finished.
 type Streak struct {
 	Count  int
 	Capped bool
@@ -342,9 +342,9 @@ func streakOf(runs []Run) Streak {
 	return s
 }
 
-// LatestRuns returns, for each active workflow (sorted by ID), its newest run
-// on main and newest scheduled run. A failure to list workflows is returned as
-// err; failures of single run queries are returned in unread and skipped.
+// LatestRuns returns the newest currently applicable main and scheduled runs
+// for each active workflow, ordered by workflow ID. The no-policy caller
+// receives historical runs. Unavailable evidence is reported in unread.
 func LatestRuns(ctx context.Context, c githubReader, org, repo string, policies ...RunApplicability) (wrs []WorkflowRuns, unread []error, err error) {
 	wpath := base(org, repo) + "/actions/workflows"
 	var active []Workflow
@@ -369,6 +369,17 @@ func LatestRuns(ctx context.Context, c githubReader, org, repo string, policies 
 	sort.Slice(active, func(i, j int) bool { return active[i].ID < active[j].ID })
 	for _, w := range active {
 		wr := WorkflowRuns{Workflow: w}
+		if len(policies) > 1 || (len(policies) == 1 && policies[0] == nil) {
+			unread = append(unread, fmt.Errorf("workflow applicability unavailable for %s", w.Path))
+			wrs = append(wrs, wr)
+			continue
+		}
+		type trigger struct{ event, branch string }
+		type decision struct {
+			applies bool
+			err     error
+		}
+		cached := map[trigger]decision{}
 		for _, q := range []string{"branch=main", "event=schedule"} {
 			path := fmt.Sprintf("%s/actions/workflows/%d/runs?%s&per_page=%d", base(org, repo), w.ID, q, runsPerQuery)
 			var resp struct {
@@ -378,30 +389,44 @@ func LatestRuns(ctx context.Context, c githubReader, org, repo string, policies 
 				unread = append(unread, &ReadError{path, err})
 				continue
 			}
-			if len(resp.Runs) == 0 {
+			runs := resp.Runs
+			unknown := false
+			if len(policies) == 1 {
+				runs = make([]Run, 0, len(resp.Runs))
+				for _, run := range resp.Runs {
+					key := trigger{run.Event, run.HeadBranch}
+					result, ok := cached[key]
+					if !ok {
+						result.applies, result.err = policies[0].Applicable(ctx, org, repo, w.Path, key.event, key.branch)
+						cached[key] = result
+					}
+					if result.err != nil {
+						unread = append(unread, fmt.Errorf("workflow applicability %s: %w", w.Path, result.err))
+						unknown = true
+						break
+					}
+					if result.applies {
+						runs = append(runs, run)
+						if !run.Failed() {
+							break
+						}
+					}
+				}
+			}
+			if len(runs) == 0 {
 				continue
 			}
 			dup := false
-			for _, r := range wr.Runs {
-				dup = dup || r.ID == resp.Runs[0].ID
+			for _, run := range wr.Runs {
+				dup = dup || run.ID == runs[0].ID
 			}
 			if !dup {
-				if len(policies) > 0 {
-					if len(policies) != 1 || policies[0] == nil {
-						unread = append(unread, fmt.Errorf("workflow applicability unavailable for %s", w.Path))
-						continue
-					}
-					applies, err := policies[0].Applicable(ctx, org, repo, w.Path, resp.Runs[0].Event, resp.Runs[0].HeadBranch)
-					if err != nil {
-						unread = append(unread, fmt.Errorf("workflow applicability %s: %w", w.Path, err))
-						continue
-					}
-					if !applies {
-						continue
-					}
+				streak := streakOf(runs)
+				if streak.Count == len(runs) && (unknown || len(resp.Runs) >= runsPerQuery) {
+					streak.Capped = true
 				}
-				wr.Runs = append(wr.Runs, resp.Runs[0])
-				wr.Streaks = append(wr.Streaks, streakOf(resp.Runs))
+				wr.Runs = append(wr.Runs, runs[0])
+				wr.Streaks = append(wr.Streaks, streak)
 			}
 		}
 		wrs = append(wrs, wr)
