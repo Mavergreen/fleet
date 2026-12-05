@@ -14,9 +14,9 @@ import (
 
 // Existing user credentials are read with a host gh, outside product cwd/PATH.
 // This creates no credential store and never runs a product credential helper.
-func connectScoped(e Env, root string) (ghapi.Client, error) {
+func connectScoped(e Env, roots ...string) (ghapi.Client, error) {
 	token, err := auth.Token(e.Getenv, func(name string, args ...string) ([]byte, error) {
-		tool, path, err := hostexec.Tool(root, name)
+		tool, path, err := hostexec.Tool(name, roots...)
 		if err != nil {
 			return nil, err
 		}

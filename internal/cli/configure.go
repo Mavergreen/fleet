@@ -14,7 +14,7 @@ import (
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply|--preview-package-access EXECUTOR]"
+const configureUsage = "configure --repo OWNER/REPO [--root DIR] [--revision SHA] [--dry-run|--apply|--preview-package-access EXECUTOR]\n       mavergreen-fleet [--json] configure --inventory FILE [--dry-run]"
 
 type capabilityObservation struct {
 	Rule       string                          `json:"rule"`
@@ -69,18 +69,26 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("configure", flag.ContinueOnError)
 	flags.SetOutput(e.Stderr)
 	repository := flags.String("repo", "", "exact repository")
+	inventory := flags.String("inventory", "", "trusted local fleet inventory")
 	root := flags.String("root", ".", "local source checkout")
 	revision := flags.String("revision", "HEAD", "expected source revision")
 	dry := flags.Bool("dry-run", false, "print a bound repair plan without applying it")
 	apply := flags.Bool("apply", false, "apply the scoped plan after fresh preflight and verify readback")
 	packageExecutor := flags.String("preview-package-access", "", "absolute path to the configured read-only browser executor")
 	parseErr := flags.Parse(args)
-	packageSelected := false
-	flags.Visit(func(f *flag.Flag) { packageSelected = packageSelected || f.Name == "preview-package-access" })
-	if parseErr != nil || flags.NArg() != 0 || *repository == "" || (*dry && *apply) ||
-		(packageSelected && (*apply || *dry || !filepath.IsAbs(*packageExecutor))) {
+	selected := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { selected[f.Name] = true })
+	packageSelected := selected["preview-package-access"]
+	fleetSelected := selected["inventory"]
+	validFleet := fleetSelected && *inventory != "" && !selected["repo"] && !selected["root"] && !selected["revision"] && !selected["apply"] && !packageSelected
+	validSingle := !fleetSelected && *repository != "" && !(*dry && *apply) &&
+		(!packageSelected || (!*apply && !*dry && filepath.IsAbs(*packageExecutor)))
+	if parseErr != nil || flags.NArg() != 0 || !(validFleet || validSingle) {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, configureUsage)
 		return 2
+	}
+	if fleetSelected {
+		return runConfigureFleet(ctx, e, *inventory, *dry, asJSON)
 	}
 	now := e.Now()
 	report := configureReport{Diagnostics: []configuration.AccessDiagnostic{}, Capabilities: []capabilityObservation{}, ObservedAt: now.UTC().Format("2006-01-02T15:04:05Z"), Verdicts: []configuration.Verdict{}, Operations: []configuration.Operation{}, Pending: []configuration.Operation{}, Results: []configuration.Result{}}
@@ -212,17 +220,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
-	report.accountAndAccess(audit)
-	report.Complete = audit.Evaluation.Complete
-	report.PolicyVersion = audit.Desired.PolicyVersion
-	report.Checked.Repos = 1
-	report.Verdicts = audit.Evaluation.Verdicts
-	report.Operations = audit.Evaluation.Operations
-	for _, op := range report.Operations {
-		if op.Provider == "interaction" {
-			report.Pending = append(report.Pending, op)
-		}
-	}
+	report.recordAudit(audit)
 	if *dry || *apply {
 		plan, err := audit.Plan()
 		if err != nil {
@@ -240,27 +238,35 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			return blocked(configuration.ErrProtocol)
 		}
 		audit = *applied.Audit
-		report.accountAndAccess(audit)
-		report.Complete = audit.Evaluation.Complete
-		report.PolicyVersion = audit.Desired.PolicyVersion
-		report.Verdicts = audit.Evaluation.Verdicts
-		report.Operations = audit.Evaluation.Operations
-		report.Pending = []configuration.Operation{}
-		for _, op := range report.Operations {
-			if op.Provider == "interaction" {
-				report.Pending = append(report.Pending, op)
-			}
-		}
+		report.recordAudit(audit)
 	}
 
-	code := 0
-	if !report.Complete {
-		code = 1
-	}
-	for _, v := range report.Verdicts {
-		if v.Status == "fail" || v.Status == "blocked" {
-			code = 1
+	return finish(report.exitCode())
+}
+
+func (r *configureReport) recordAudit(audit configuration.AuditResult) {
+	r.accountAndAccess(audit)
+	r.Complete = audit.Evaluation.Complete
+	r.PolicyVersion = audit.Desired.PolicyVersion
+	r.Checked.Repos = 1
+	r.Verdicts = audit.Evaluation.Verdicts
+	r.Operations = audit.Evaluation.Operations
+	r.Pending = []configuration.Operation{}
+	for _, op := range r.Operations {
+		if op.Provider == "interaction" {
+			r.Pending = append(r.Pending, op)
 		}
 	}
-	return finish(code)
+}
+
+func (r *configureReport) exitCode() int {
+	if !r.Complete {
+		return 1
+	}
+	for _, v := range r.Verdicts {
+		if v.Status == "fail" || v.Status == "blocked" {
+			return 1
+		}
+	}
+	return 0
 }

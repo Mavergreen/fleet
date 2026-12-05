@@ -12,9 +12,12 @@ import (
 
 // ExecRunner executes an explicitly selected trusted policy installation. The
 // product is data: no cwd, PATH entry, shell startup file or credential is inherited.
-type ExecRunner struct{ program, root string }
+type ExecRunner struct {
+	program, root string
+	moreRoots     []string
+}
 
-func NewExecRunner(program, root string) (*ExecRunner, error) {
+func NewExecRunner(program, root string, moreRoots ...string) (*ExecRunner, error) {
 	if !filepath.IsAbs(program) {
 		return nil, ErrProtocol
 	}
@@ -38,12 +41,14 @@ func NewExecRunner(program, root string) (*ExecRunner, error) {
 	if err != nil || !info.IsDir() {
 		return nil, ErrUnavailable
 	}
-	if hostexec.Within(physical, trusted) {
+	if hostexec.Within(physical, trusted) || hostexec.WithinAny(moreRoots, trusted) {
 		return nil, ErrProtocol
 	}
-	return &ExecRunner{program: trusted, root: physical}, nil
+	return &ExecRunner{program: trusted, root: physical, moreRoots: moreRoots}, nil
 }
-func (r *ExecRunner) cleanPath() string { return hostexec.SearchPath(r.root) }
+func (r *ExecRunner) cleanPath() string {
+	return hostexec.SearchPath(append([]string{r.root}, r.moreRoots...)...)
+}
 func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunResult, error) {
 	if r == nil || len(args) == 0 {
 		return RunResult{}, ErrUnavailable

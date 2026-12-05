@@ -62,7 +62,7 @@ func NewExecutor(o Options) (*Executor, error) {
 		return nil, ErrProtocol
 	}
 	if o.SSHHost != "" {
-		program, _, err := hostexec.Tool(root, "ssh")
+		program, _, err := hostexec.Tool("ssh", root)
 		if err != nil {
 			return nil, ErrUnavailable
 		}

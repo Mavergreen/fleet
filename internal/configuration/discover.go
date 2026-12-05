@@ -42,26 +42,51 @@ type repositoryMetadata struct {
 	Fork     bool   `json:"fork"`
 }
 
-// Discover unions visible repositories with explicit registered numeric IDs.
-// Complete describes enumeration/identity, not membership policy or write access.
-// A partial list or ambiguous 404 cannot silently retire an expected repository.
-func Discover(ctx context.Context, c ghapi.Client, owner string, expected []ExpectedRepository) (Discovery, error) {
-	out := Discovery{Complete: false, Repositories: []RepositoryObservation{}, Issues: []DiscoveryIssue{}}
-	if c == nil || !validRepository(owner+"/probe") || len(expected) == 0 {
-		return out, ErrProtocol
+// ValidateExpectedRepositories checks a fleet's explicitly registered identities.
+func ValidateExpectedRepositories(owner string, expected []ExpectedRepository) error {
+	_, err := registerExpectedRepositories(owner, expected)
+	return err
+}
+
+func registerExpectedRepositories(owner string, expected []ExpectedRepository) (map[string]ExpectedRepository, error) {
+	if !validRepository(owner+"/probe") || len(expected) == 0 {
+		return nil, ErrProtocol
 	}
 	registered := map[string]ExpectedRepository{}
 	registeredIDs := map[int64]bool{}
 	for _, e := range expected {
 		k := strings.ToLower(e.Repository)
 		if !validRepository(e.Repository) || !strings.EqualFold(strings.SplitN(e.Repository, "/", 2)[0], owner) || e.ID <= 0 {
-			return out, ErrProtocol
+			return nil, ErrProtocol
 		}
 		if _, ok := registered[k]; ok || registeredIDs[e.ID] {
-			return out, ErrProtocol
+			return nil, ErrProtocol
 		}
 		registered[k] = e
 		registeredIDs[e.ID] = true
+	}
+	return registered, nil
+}
+
+// Discover unions visible repositories with explicit registered numeric IDs.
+// Complete describes enumeration/identity, not membership policy or write access.
+// A partial list or ambiguous 404 cannot silently retire an expected repository.
+func Discover(ctx context.Context, c ghapi.Client, owner string, expected []ExpectedRepository) (Discovery, error) {
+	out := Discovery{Complete: false, Repositories: []RepositoryObservation{}, Issues: []DiscoveryIssue{}}
+	registered, err := registerExpectedRepositories(owner, expected)
+	if err != nil {
+		return out, ErrProtocol
+	}
+	path := "/orgs/" + owner + "/repos?type=all&per_page=100"
+	if c == nil {
+		out.Issues = append(out.Issues, DiscoveryIssue{Locator: path, Status: CannotRead})
+		for _, e := range expected {
+			out.Repositories = append(out.Repositories, RepositoryObservation{Repository: e.Repository, ExpectedID: e.ID, Registered: true, Status: CannotRead, Locator: "/repos/" + e.Repository})
+		}
+		sort.Slice(out.Repositories, func(i, j int) bool {
+			return strings.ToLower(out.Repositories[i].Repository) < strings.ToLower(out.Repositories[j].Repository)
+		})
+		return out, nil
 	}
 	out.Complete = true
 	records := map[string]RepositoryObservation{}
@@ -76,8 +101,7 @@ func Discover(ctx context.Context, c ghapi.Client, owner string, expected []Expe
 		}
 		return r, nil
 	}
-	path := "/orgs/" + owner + "/repos?type=all&per_page=100"
-	err := c.GetPaged(ctx, path, func(raw json.RawMessage) error {
+	err = c.GetPaged(ctx, path, func(raw json.RawMessage) error {
 		var v repositoryMetadata
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return err

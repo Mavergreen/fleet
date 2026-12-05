@@ -13,22 +13,47 @@ func Within(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func SearchPath(root string) string {
-	absolute, err := filepath.Abs(root)
+func WithinAny(roots []string, path string) bool {
+	for _, root := range roots {
+		if Within(root, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func physicalRoots(roots []string) ([]string, error) {
+	var result []string
+	for _, root := range roots {
+		absolute, err := filepath.Abs(root)
+		if err != nil {
+			return nil, err
+		}
+		physical, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, physical)
+	}
+	return result, nil
+}
+
+func SearchPath(roots ...string) string {
+	physical, err := physicalRoots(roots)
 	if err != nil {
 		return ""
 	}
-	physicalRoot, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return ""
-	}
+	return searchPath(physical)
+}
+
+func searchPath(roots []string) string {
 	var dirs []string
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
 		physical, err := filepath.EvalSymlinks(dir)
-		if err != nil || Within(physicalRoot, physical) {
+		if err != nil || WithinAny(roots, physical) {
 			continue
 		}
 		info, err := os.Stat(physical)
@@ -39,22 +64,18 @@ func SearchPath(root string) string {
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-func Tool(root, name string) (string, string, error) {
+func Tool(name string, excludedRoots ...string) (string, string, error) {
 	if name == "" || filepath.Base(name) != name {
 		return "", "", fmt.Errorf("host tool name is invalid")
 	}
-	absolute, err := filepath.Abs(root)
+	roots, err := physicalRoots(excludedRoots)
 	if err != nil {
 		return "", "", err
 	}
-	physicalRoot, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return "", "", err
-	}
-	path := SearchPath(physicalRoot)
+	path := searchPath(roots)
 	for _, dir := range filepath.SplitList(path) {
 		candidate, err := filepath.EvalSymlinks(filepath.Join(dir, name))
-		if err != nil || Within(physicalRoot, candidate) {
+		if err != nil || WithinAny(roots, candidate) {
 			continue
 		}
 		info, err := os.Stat(candidate)

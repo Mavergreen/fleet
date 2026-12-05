@@ -18,6 +18,11 @@
 .Op Fl -dry-run | Fl -apply
 .Op Fl -json
 .Nm
+.Cm configure
+.Fl -inventory Ar file
+.Op Fl -dry-run
+.Op Fl -json
+.Nm
 .Cm remediate
 .Op Fl -dry-run
 .Op Fl -json
@@ -167,7 +172,29 @@ worker uses Node and operator-controlled Chrome for exact page and account
 inspection. The worker reports layout availability and leaves the grant
 list blocked until repository identities and roles can be read and verified.
 No browser setting is submitted.
-This command currently requires one explicit repository and its local source checkout.
+Package preview requires one explicit repository and its local source checkout.
+.It Cm configure Fl -inventory Ar file Op Fl -dry-run
+Audits Mavergreen's visible repositories and explicitly registered numeric
+repository IDs using the same configuration providers as the single-repository
+command. A registered repository absent from enumeration is read directly, so
+an accessible private repository is still checked. Use a trusted local JSON file
+outside the candidate checkouts. Its
+.Li repositories
+array declares each
+.Li repository
+(owner/name), numeric
+.Li id ,
+absolute checkout
+.Li root ,
+and lowercase 40-character commit
+.Li revision .
+Omit both root and revision to retain an expected repository whose checkout
+is unavailable. A discovered repository without an inventory checkout, a failed
+page, or unavailable identity appears as blocked. Results are ordered by
+repository name and each audited row includes its source, account and verdicts.
+.Fl -dry-run
+includes each complete row's proposed plan. Fleet inventory mode carries no
+execution authority and accepts neither apply nor browser requests.
 .It Cm remediate Op Fl -dry-run
 Retries failures that match a known transient pattern, at most twice each.
 For a Renovate pull request it ticks the rebase/retry checkbox, so Renovate rebuilds the branch.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -67,6 +68,8 @@ func TestNativeConfigureBridge(t *testing.T) {
 			path = "/repos/" + productRepository + strings.TrimPrefix(path, "/repos/"+shipyardRepository)
 		}
 		switch path {
+		case "/orgs/Mavergreen/repos":
+			fmt.Fprint(w, `[{"id":7,"full_name":"Mavergreen/visible","private":false}]`)
 		case "/user":
 			fmt.Fprint(w, `{"id":7,"login":"operator"}`)
 		case "/repos/Mavergreen/demo":
@@ -195,6 +198,30 @@ exec "$FLEET_NATIVE_TEST_BINARY" -test.run=^TestNativeConfigureBridge$ -- "$@"
 			}
 			if strings.Contains(string(output), "native-fixture-token") {
 				t.Fatal("credential value disclosed")
+			}
+			if !self {
+				head, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				inventory := filepath.Join(base, "fleet-inventory.json")
+				revision := strings.TrimSpace(string(head))
+				input := fmt.Sprintf(`{"repositories":[{"repository":%q,"id":123,"root":%q,"revision":%q}]}`, repository, root, revision)
+				if err := os.WriteFile(inventory, []byte(input), 0600); err != nil {
+					t.Fatal(err)
+				}
+				audit := exec.Command(binary, "-test.run=^TestNativeConfigureBridge$", "--", "configure", "--inventory", inventory, "--json")
+				audit.Env = append(command.Env, "SHIPYARD_SCRIPTS="+scripts)
+				output, err := audit.CombinedOutput()
+				var report fleetConfigurationReport
+				decodeErr := json.Unmarshal(output, &report)
+				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || decodeErr != nil || !report.DiscoveryComplete || report.Complete || report.Checked.Repos != 1 || len(report.Repositories) != 2 {
+					t.Fatalf("fleet audit did not retain complete discovery and incomplete checkout evidence: %v, %v\n%s", err, decodeErr, output)
+				}
+				first, second := report.Repositories[0], report.Repositories[1]
+				if first.ID != 123 || first.Audit.SourceRevision != revision || first.Audit.Principal == nil || first.Audit.Principal.Login != "operator" || second.Repository != "Mavergreen/visible" || second.Audit.Complete {
+					t.Fatalf("fleet audit lost exact native source or blocked repository: %s", output)
+				}
 			}
 		})
 	}
