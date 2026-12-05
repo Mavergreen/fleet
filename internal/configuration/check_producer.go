@@ -93,13 +93,27 @@ type producerJob struct {
 // stays blocked until Shipyard has a required producer behavior contract.
 func observeCheckProducers(ctx context.Context, c ghapi.Client, p Policy, d Desired, id int64, defaultBranch string, observations []Observation) {
 	for i, requirement := range d.Requirements {
-		if requirement.Capability != "github-required-checks" || !digest(requirement.Desired) || observations[i].Status != Observed {
+		noWorkflowSource := requirement.Rule == "github-required-checks" && requirement.Desired == "no-workflows-at-selected-revision"
+		if requirement.Capability != "github-required-checks" || (!noWorkflowSource && !digest(requirement.Desired)) || observations[i].Status != Observed {
 			continue
 		}
 		var facts requiredCheckMetadata
 		if json.Unmarshal([]byte(observations[i].Value), &facts) != nil ||
 			facts.Schema != "github-required-check-metadata/v1" || facts.RepositoryID != id ||
 			facts.Branch != "main" || facts.Legacy.Checks == nil || facts.Legacy.Contexts == nil {
+			continue
+		}
+		if noWorkflowSource {
+			if defaultBranch != "main" || producerMainSHA(ctx, c, "/repos/"+d.Repository) != d.Revision {
+				continue
+			}
+			facts.ProducerEvidence = &checkProducerEvidence{
+				Scope: "selected-main-source", State: "source-current", Reason: "current-main-revision",
+				Revision: d.Revision, Jobs: []checkProducerJob{},
+			}
+			if value, err := json.Marshal(facts); err == nil {
+				observations[i].Value = string(value)
+			}
 			continue
 		}
 		evidence := currentCheckProducers(ctx, c, p, d, defaultBranch, facts)
