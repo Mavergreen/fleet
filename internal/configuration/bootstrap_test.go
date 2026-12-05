@@ -188,6 +188,12 @@ func TestBootstrapEvidenceBindsGreenPushToSourceAndRejectsUnavailable(t *testing
 				if err != nil || coverage.Status != tc.want {
 					t.Fatalf("complete bootstrap coverage = %+v %v, want %s", coverage, err, tc.want)
 				}
+				before, after := coverage.BeforeRefs, coverage.AfterRefs
+				if before == nil || after == nil || *before != *after || before.MainPresent ||
+					before.RepositoryID != 17 || before.Revision != revision || before.BootstrapRef != "refs/heads/"+branch ||
+					before.DefaultRef != "refs/heads/"+branch || branchReads != 2 {
+					t.Fatalf("incomplete before-main samples: before=%+v after=%+v reads=%d", before, after, branchReads)
+				}
 				want := 2
 				if tc.name == "all workflows excluded" {
 					want = 1

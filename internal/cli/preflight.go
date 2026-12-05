@@ -153,16 +153,21 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return 0
 	}
 	if bootstrap && *bootstrapWorkflow == "" {
+		started := e.Now()
 		coverage, err := configuration.ObserveBootstrapCoverage(ctx, client, policy, *repository, *ref, *bootstrapRevision)
 		if err != nil {
 			return blocked(err)
 		}
 		if asJSON {
+			finished := e.Now()
 			report := struct {
 				ExecutionAuthority string `json:"execution_authority"`
+				EvidenceKind       string `json:"bootstrap_evidence_kind"`
+				StartedAt          int64  `json:"collection_started_epoch"`
+				FinishedAt         int64  `json:"collection_finished_epoch"`
 				configuration.BootstrapCoverage
-			}{"none", coverage}
-			if err := render.JSON(e.Stdout, "preflight", report, e.Now()); err != nil {
+			}{"none", "before-main/v1", started.Unix(), finished.Unix(), coverage}
+			if err := render.JSON(e.Stdout, "preflight", report, finished); err != nil {
 				return blocked(err)
 			}
 		} else {

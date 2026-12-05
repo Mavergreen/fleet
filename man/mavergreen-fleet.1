@@ -97,6 +97,14 @@ All reports carry execution authority
 No operation is executed, no contributor reply is posted, and no credentials
 are configured or refreshed.
 For
+.Cm setup ,
+.Fl -bootstrap-revision Ar commit
+without a workflow selector covers every committed push workflow on the
+selected bootstrap ref. The JSON report includes repository and bootstrap
+head snapshots before and after collection plus both collection times.
+Either branch drift or already existing main prevents a prospective
+before-main success receipt.
+For
 .Cm review ,
 .Fl -collaborator Ar login
 can be paired with

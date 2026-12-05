@@ -25,6 +25,14 @@ type BootstrapObservation struct {
 	SuccessfulJobs []int64 `json:"successful_jobs,omitempty"`
 }
 
+type BootstrapRefSnapshot struct {
+	RepositoryID int64  `json:"repository_id"`
+	DefaultRef   string `json:"default_ref"`
+	BootstrapRef string `json:"bootstrap_ref"`
+	Revision     string `json:"revision"`
+	MainPresent  bool   `json:"main_present"`
+}
+
 type BootstrapCoverage struct {
 	Repository   string                 `json:"repository"`
 	RepositoryID int64                  `json:"repository_id"`
@@ -33,6 +41,8 @@ type BootstrapCoverage struct {
 	Status       string                 `json:"status"`
 	Reason       string                 `json:"reason"`
 	Workflows    []BootstrapObservation `json:"workflows"`
+	BeforeRefs   *BootstrapRefSnapshot  `json:"before_refs,omitempty"`
+	AfterRefs    *BootstrapRefSnapshot  `json:"after_refs,omitempty"`
 }
 
 type bootstrapIdentity struct {
@@ -41,6 +51,13 @@ type bootstrapIdentity struct {
 	Default string `json:"default_branch"`
 	Head    string
 	Main    bool
+}
+
+func (id bootstrapIdentity) snapshot(ref string) *BootstrapRefSnapshot {
+	return &BootstrapRefSnapshot{
+		RepositoryID: id.ID, DefaultRef: "refs/heads/" + id.Default,
+		BootstrapRef: ref, Revision: id.Head, MainPresent: id.Main,
+	}
 }
 
 func observeBootstrapIdentity(ctx context.Context, c ghapi.Client, base, repository, branch string) (bootstrapIdentity, error) {
@@ -316,7 +333,7 @@ func observeBootstrapCoverage(ctx context.Context, c ghapi.Client, p Policy, rep
 	}
 	coverage := BootstrapCoverage{
 		Repository: identity.Name, RepositoryID: identity.ID, Ref: ref, Revision: revision,
-		Status: "blocked", Workflows: []BootstrapObservation{},
+		Status: "blocked", Workflows: []BootstrapObservation{}, BeforeRefs: identity.snapshot(ref),
 	}
 	if identity.Main {
 		coverage.Status, coverage.Reason = "not-applicable", "main-already-present"
@@ -375,6 +392,7 @@ func observeBootstrapCoverage(ctx context.Context, c ghapi.Client, p Policy, rep
 	if err != nil || final != identity {
 		return BootstrapCoverage{}, fmt.Errorf("bootstrap branch identity changed or became unavailable")
 	}
+	coverage.AfterRefs = final.snapshot(ref)
 	switch {
 	case blocked:
 		coverage.Reason = "bootstrap-workflow-coverage-incomplete"
