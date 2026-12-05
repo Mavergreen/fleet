@@ -183,6 +183,7 @@ func TestBootstrapPreflightIsExplicitAndReadOnly(t *testing.T) {
 
 func TestPullProducerPreflightRequiresExactSelection(t *testing.T) {
 	for _, args := range [][]string{
+		{"--operation", "review", "--require-configured-check"},
 		{"--operation", "review", "--pull-request", "42"},
 		{"--operation", "review", "--pull-request", "42", "--expected-head", strings.Repeat("1", 40)},
 		{"--operation", "push", "--pull-request", "42", "--expected-head", strings.Repeat("1", 40), "--check-context", "gate"},

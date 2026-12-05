@@ -10,7 +10,7 @@ import (
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME] [--collaborator LOGIN]"
+const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME [--require-configured-check]] [--collaborator LOGIN]"
 
 func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("preflight", flag.ContinueOnError)
@@ -24,6 +24,7 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	pullNumber := flags.Int("pull-request", 0, "open pull request whose check is being observed")
 	expectedHead := flags.String("expected-head", "", "exact pull request head revision")
 	checkContext := flags.String("check-context", "", "exact check name to attribute to one workflow job")
+	requireConfigured := flags.Bool("require-configured-check", false, "also bind the exact classic App context returned for main")
 	collaborator := flags.String("collaborator", "", "named collaborator whose effective role is read")
 	usage := func() int {
 		fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, preflightUsage)
@@ -50,6 +51,9 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return usage()
 	}
 	if contributor && (bootstrap || producer || *operation != "review" || *ref != "refs/heads/main" || *collaborator == "") {
+		return usage()
+	}
+	if *requireConfigured && !producer {
 		return usage()
 	}
 	blocked := func(err error) int { fmt.Fprintf(e.Stderr, "preflight: %v\n", err); return 1 }
@@ -81,7 +85,11 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	}
 	policy := configuration.Policy{Runner: runner}
 	if producer {
-		observed, err := configuration.ObservePullCheckProducer(ctx, client, policy, *repository, *pullNumber, *expectedHead, *checkContext)
+		observe := configuration.ObservePullCheckProducer
+		if *requireConfigured {
+			observe = configuration.ObserveRequiredPullCheckProducer
+		}
+		observed, err := observe(ctx, client, policy, *repository, *pullNumber, *expectedHead, *checkContext)
 		if err != nil {
 			return blocked(err)
 		}
@@ -103,7 +111,12 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 				}
 			}
 		}
-		if observed.State != "observed-applicable-job" {
+		if *requireConfigured && !asJSON {
+			if _, err := fmt.Fprintf(e.Stdout, "classic protection %s\n", observed.ProtectionReason); err != nil {
+				return blocked(err)
+			}
+		}
+		if observed.State != "observed-applicable-job" || (*requireConfigured && observed.ClassicProtection == nil) {
 			return 2
 		}
 		return 0

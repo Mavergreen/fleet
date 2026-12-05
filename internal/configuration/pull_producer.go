@@ -14,17 +14,19 @@ import (
 // applicable PR job. Its scope is the job identity, not branch protection or
 // the behavior of its workflow steps.
 type PullCheckProducer struct {
-	Repository      string               `json:"repository"`
-	RepositoryID    int64                `json:"repository_id"`
-	PullNumber      int                  `json:"pull_number"`
-	Context         string               `json:"context"`
-	HeadRevision    string               `json:"head_revision"`
-	BaseRevision    string               `json:"base_revision,omitempty"`
-	TestMerge       string               `json:"test_merge,omitempty"`
-	State           string               `json:"state"`
-	Reason          string               `json:"reason"`
-	Jobs            []checkProducerJob   `json:"jobs"`
-	AttemptEvidence *PullAttemptEvidence `json:"attempt_evidence,omitempty"`
+	Repository        string                  `json:"repository"`
+	RepositoryID      int64                   `json:"repository_id"`
+	PullNumber        int                     `json:"pull_number"`
+	Context           string                  `json:"context"`
+	HeadRevision      string                  `json:"head_revision"`
+	BaseRevision      string                  `json:"base_revision,omitempty"`
+	TestMerge         string                  `json:"test_merge,omitempty"`
+	State             string                  `json:"state"`
+	Reason            string                  `json:"reason"`
+	Jobs              []checkProducerJob      `json:"jobs"`
+	AttemptEvidence   *PullAttemptEvidence    `json:"attempt_evidence,omitempty"`
+	ClassicProtection *ClassicCheckProtection `json:"classic_protection,omitempty"`
+	ProtectionReason  string                  `json:"protection_reason,omitempty"`
 }
 
 type referencedWorkflow struct {

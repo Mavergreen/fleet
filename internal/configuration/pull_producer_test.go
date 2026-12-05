@@ -39,6 +39,9 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 		{"source excludes pull", "unverified"},
 		{"foreign branch", "unverified"},
 		{"pull advanced", "unverified"},
+		{"protected exact producer", "observed-applicable-job"},
+		{"protected wrong app", "observed-applicable-job"},
+		{"protected branch changed", "observed-applicable-job"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			event := "pull_request"
@@ -48,7 +51,7 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 			source := []byte("on:\n  " + event + ":\n    branches: [main]\njobs:\n  conventions:\n    uses: o/shared/.github/workflows/conventions.yml@v1\n")
 			blob := fmt.Sprintf("%x", sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(source))), source...)))
 			variant := strings.Repeat("d", 40)
-			pullReads, runReads := 0, 0
+			pullReads, runReads, branchReads := 0, 0, 0
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					t.Errorf("mutation: %s", r.Method)
@@ -60,6 +63,16 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 				switch r.URL.Path {
 				case prefix:
 					fmt.Fprint(w, `{"id":17,"full_name":"o/r","default_branch":"main"}`)
+				case prefix + "/branches/main":
+					branchReads++
+					protectionHead, app := base, 15368
+					if tc.name == "protected wrong app" {
+						app = 5
+					}
+					if tc.name == "protected branch changed" && branchReads > 1 {
+						protectionHead = variant
+					}
+					fmt.Fprintf(w, `{"name":"main","protected":true,"commit":{"sha":%q},"protection_url":"https://api.github.com/repos/o/r/branches/main/protection","protection":{"enabled":true,"required_status_checks":{"enforcement_level":"non_admins","contexts":["conventions / conventions"],"checks":[{"context":"conventions / conventions","app_id":%d}]}}}`, protectionHead, app)
 				case prefix + "/pulls/42":
 					pullReads++
 					headSHA, headRepo := head, 17
@@ -129,9 +142,21 @@ func TestPullProducerUsesThePublicSameRepositoryAssociation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := ObservePullCheckProducer(context.Background(), client, Policy{Runner: runner}, "o/r", 42, head, "conventions / conventions")
+			observe := ObservePullCheckProducer
+			if strings.HasPrefix(tc.name, "protected ") {
+				observe = ObserveRequiredPullCheckProducer
+			}
+			got, err := observe(context.Background(), client, Policy{Runner: runner}, "o/r", 42, head, "conventions / conventions")
 			if err != nil || got.State != tc.state {
 				t.Fatalf("attributed PR check = %+v %v, want %s", got, err, tc.state)
+			}
+			if tc.name == "protected exact producer" {
+				if got.ClassicProtection == nil || got.ClassicProtection.BranchRevision != base ||
+					got.ClassicProtection.AppID != 15368 || got.ClassicProtection.Enforcement != "non_admins" || branchReads != 2 {
+					t.Fatalf("missing current classic protection binding: %+v", got)
+				}
+			} else if got.ClassicProtection != nil {
+				t.Fatalf("unverified classic protection escaped: %+v", got.ClassicProtection)
 			}
 			if tc.state == "observed-applicable-job" {
 				if got.TestMerge != merge || got.BaseRevision != base || got.PullNumber != 42 || len(got.Jobs) != 1 ||
