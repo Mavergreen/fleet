@@ -24,6 +24,7 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 	if c == nil || !validRepository(repository) {
 		return AuditResult{}, ErrProtocol
 	}
+	tokenKind := ghapi.CredentialKind(c)
 	recorder := newDiagnosticClient(c)
 	c = recorder
 	defer func() { result.Diagnostics = recorder.snapshot() }()
@@ -53,7 +54,7 @@ func Audit(ctx context.Context, c ghapi.Client, p Policy, root, repository, revi
 	if repo.ID <= 0 || !strings.EqualFold(repo.FullName, repository) {
 		return AuditResult{}, ErrProtocol
 	}
-	principal := Principal{Login: user.Login, ID: user.ID, Host: "github.com", TokenKind: "unknown"}
+	principal := Principal{Login: user.Login, ID: user.ID, Host: "github.com", TokenKind: tokenKind}
 	// Counted collections use the original provider through the diagnostic recorder.
 	observations, err := observe(ctx, c, recorder, desired, principal, now)
 	if err != nil {

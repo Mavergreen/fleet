@@ -43,7 +43,8 @@ type appAccessFacts struct {
 }
 
 // This observes installation metadata, never mints a token or dispatches a probe.
-// A known OAuth/PAT category is not sent to the App-user-token-only selection API.
+// Known incompatible token classes are kept out of the App-user-token-only
+// selection API. Unknown classes still require a complete provider response.
 func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id int64, slug, tokenKind string) (ObservationStatus, string, string) {
 	owner := strings.SplitN(repository, "/", 2)[0]
 	location := "/orgs/" + owner + "/installations"
@@ -57,7 +58,7 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return err
 		}
-		if v.ID <= 0 || v.AppID <= 0 || !appSlug.MatchString(v.Slug) || seenInstallations[v.ID] {
+		if v.ID <= 0 || v.AppID <= 0 || v.Slug == "" || seenInstallations[v.ID] {
 			return ErrProtocol
 		}
 		seenInstallations[v.ID] = true
@@ -96,7 +97,7 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 	if found.Selection == "selected" {
 		location = fmt.Sprintf("/user/installations/%d/repositories", found.ID)
 		switch tokenKind {
-		case "oauth", "classic-pat", "fine-grained-pat":
+		case "oauth", "classic-pat", "fine-grained-pat", "app-installation", "app-refresh":
 			return UnsupportedToken, "", location
 		}
 		seenIDs, seenNames := map[int64]bool{}, map[string]bool{}

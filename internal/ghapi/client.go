@@ -91,6 +91,31 @@ func New(token string, o Options) Client {
 	return c
 }
 
+// CredentialKind reports GitHub's documented token class without exposing
+// the bearer or implying that an authenticated token has the needed permissions.
+func CredentialKind(c Client) string {
+	source, ok := c.(*client)
+	if !ok || source == nil {
+		return "unknown"
+	}
+	switch {
+	case strings.HasPrefix(source.token, "ghp_"):
+		return "classic-pat"
+	case strings.HasPrefix(source.token, "github_pat_"):
+		return "fine-grained-pat"
+	case strings.HasPrefix(source.token, "gho_"):
+		return "oauth"
+	case strings.HasPrefix(source.token, "ghu_"):
+		return "app-user"
+	case strings.HasPrefix(source.token, "ghs_"):
+		return "app-installation"
+	case strings.HasPrefix(source.token, "ghr_"):
+		return "app-refresh"
+	default:
+		return "unknown"
+	}
+}
+
 // Remaining is the X-RateLimit-Remaining of the last response that had
 // one, or -1 if none has yet.
 func (c *client) Remaining() int { return int(c.remaining.Load()) }

@@ -178,3 +178,57 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 		})
 	}
 }
+
+func TestAuditUsesActualCredentialKindToRouteAppSelection(t *testing.T) {
+	for _, tc := range []struct {
+		label  string
+		token  string
+		kind   string
+		status ObservationStatus
+	}{
+		{"App user access", "ghu_fixture-token", "app-user", Observed},
+		{"OAuth access", "gho_fixture-token", "oauth", UnsupportedToken},
+		{"classic PAT", "ghp_fixture-token", "classic-pat", UnsupportedToken},
+		{"fine-grained PAT", "github_pat_fixture-token", "fine-grained-pat", UnsupportedToken},
+		{"App installation access", "ghs_fixture-token", "app-installation", UnsupportedToken},
+		{"App refresh", "ghr_fixture-token", "app-refresh", UnsupportedToken},
+		{"legacy unknown", "fixture-token", "unknown", Observed},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			userRepositoryReads := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method != http.MethodGet {
+					t.Errorf("audit wrote %s", r.Method)
+				}
+				switch r.URL.Path {
+				case "/user":
+					fmt.Fprint(w, `{"id":7,"login":"operator"}`)
+				case "/repos/" + testRepo:
+					fmt.Fprintf(w, `{"id":123,"full_name":%q}`, testRepo)
+				case "/orgs/Mavergreen/installations":
+					fmt.Fprint(w, `{"total_count":1,"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":"Mavergreen","type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"suspended_at":null}]}`)
+				case "/user/installations/23/repositories":
+					userRepositoryReads++
+					fmt.Fprintf(w, `{"total_count":1,"repositories":[{"id":123,"full_name":%q}]}`, testRepo)
+				default:
+					t.Errorf("unexpected request %s", r.URL)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			client := ghapi.New(tc.token, ghapi.Options{BaseURL: server.URL})
+			result, err := Audit(context.Background(), client, Policy{Runner: appGrantIssuer{}}, t.TempDir(), testRepo, "HEAD", time.Now())
+			if err != nil || result.Principal.TokenKind != tc.kind || len(result.Observations) != 1 || result.Observations[0].Status != tc.status {
+				t.Fatalf("incorrect credential routing: principal = %+v, observations = %+v, error = %v", result.Principal, result.Observations, err)
+			}
+			if (userRepositoryReads == 1) != (tc.status == Observed) {
+				t.Fatalf("selected repository reads = %d, status = %s", userRepositoryReads, tc.status)
+			}
+			encoded, err := json.Marshal(result)
+			if err != nil || strings.Contains(string(encoded), tc.token) {
+				t.Fatal("credential bytes entered the audit report")
+			}
+		})
+	}
+}

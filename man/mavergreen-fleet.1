@@ -269,7 +269,9 @@ it is when the oldest failure in the current streak finished.
 .Ss configure
 .Li principal
 identifies the observed account without credential values.
-Its credential type remains unknown unless independently established.
+The report identifies documented GitHub token prefixes by credential type.
+Unrecognized legacy tokens are reported as unknown.
+An App-user-only repository list is skipped for incompatible token types.
 The
 .Va credential_diagnostics
 array records allowlisted response hints: advertised OAuth scopes, accepted scopes or
