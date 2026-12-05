@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		case repository + "/commits/" + pullHead + "/status":
 			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
 		case repository + "/issues":
-			fmt.Fprint(w, `[{"number":2,"title":"Build instructions","created_at":"2026-12-02T00:00:00Z","user":{"login":"contributor","type":"User"}}]`)
+			fmt.Fprint(w, `[{"number":2,"html_url":"https://github.com/Mavergreen/demo/issues/2","title":"Build instructions","created_at":"2026-12-02T00:00:00Z","user":{"login":"contributor","type":"User"}}]`)
 		case repository + "/issues/2/comments":
 			fmt.Fprint(w, `[
 				{"created_at":"2026-12-03T00:00:00Z","user":{"login":"maintainer","type":"User"}},
@@ -148,5 +149,19 @@ func TestNativeAttentionUsesApplicableRunsAndWithholdsGreenWithoutChecks(t *test
 		reply.Item != "demo#2" || !strings.Contains(reply.Why, "contributor spoke last") ||
 		!strings.HasPrefix(reply.Fix, "Suggested reply: “Thanks for following up.") {
 		t.Fatalf("wrong public attention findings: %s", out)
+	}
+	if os.Getenv("SHIPYARD_ATTENTION_REPORT_TEST") != "" {
+		cmd := exec.Command("sh", program, "attention-report", "--repo", "Mavergreen/demo")
+		cmd.Stdin = strings.NewReader(out.String())
+		native, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("native Shipyard attention report: %v\n%s", err, native)
+		}
+		if !strings.Contains(string(native), "identity\texecution-authority\tnone\n") ||
+			!strings.Contains(string(native), "result\treply-suggested-only\tpass\thttps://github.com/Mavergreen/demo/issues/2\t") ||
+			!strings.Contains(string(native), reply.Fix) {
+			t.Fatalf("native report lost the read-only draft: %s", native)
+		}
+		t.Log(string(native))
 	}
 }
