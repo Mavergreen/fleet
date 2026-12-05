@@ -65,6 +65,8 @@ func TestNativeConfigureBridge(t *testing.T) {
 			fmt.Fprint(w, `{"id":123,"full_name":"Mavergreen/demo","allow_auto_merge":true,"private":false}`)
 		case "/orgs/Mavergreen/installations":
 			fmt.Fprint(w, `{"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":"Mavergreen","type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":"all","permissions":{"contents":"write","metadata":"read"},"suspended_at":null}]}`)
+		case "/repos/Mavergreen/demo/actions/secrets":
+			fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 		case "/repos/Mavergreen/demo/topics":
 			fmt.Fprint(w, `{"names":["mavergreen","mavericks","macos","osx","retrocomputing","cli"]}`)
 		case "/repos/Mavergreen/demo/actions/permissions/workflow":

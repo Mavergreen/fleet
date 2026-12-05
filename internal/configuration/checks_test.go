@@ -144,3 +144,39 @@ func TestRequiredCheckMetadataOrderDoesNotInventDrift(t *testing.T) {
 		t.Fatalf("equivalent facts became different bindings:\n%s\n%s", av, bv)
 	}
 }
+
+func TestObserveReusesRequiredChecksAcrossSharedRules(t *testing.T) {
+	const repo = "Mavergreen/demo"
+	const base = "/repos/" + repo
+	var classicReads, rulesReads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected write %s", r.Method)
+		}
+		switch r.URL.Path {
+		case base:
+			fmt.Fprint(w, `{"id":123}`)
+		case base + "/branches/main/protection/required_status_checks":
+			classicReads.Add(1)
+			fmt.Fprint(w, `{"strict":false,"contexts":["ingredients-settled"],"checks":[]}`)
+		case base + "/rules/branches/main":
+			rulesReads.Add(1)
+			fmt.Fprint(w, `[]`)
+		default:
+			t.Errorf("unexpected API path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	desired := Desired{Repository: repo, Requirements: []Requirement{
+		{Rule: "github-required-checks", Subject: repo, Capability: "github-required-checks", Desired: strings.Repeat("a", 64)},
+		{Rule: "settled-required", Subject: repo, Capability: "github-required-checks", Desired: "ingredients-settled"},
+	}}
+	got, err := Observe(context.Background(), ghapi.New("fixture", ghapi.Options{BaseURL: server.URL}), desired, Principal{Login: "operator", Host: "github.com"}, time.Now())
+	if err != nil || len(got) != 2 || got[0].Status != Observed || got[1].Status != Observed || got[0].Value != got[1].Value {
+		t.Fatalf("shared observations: %+v %v", got, err)
+	}
+	if classicReads.Load() != 1 || rulesReads.Load() != 1 {
+		t.Fatalf("two requirements sampled %d classic and %d ruleset endpoints", classicReads.Load(), rulesReads.Load())
+	}
+}

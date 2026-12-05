@@ -76,7 +76,7 @@ type producerJob struct {
 // stays blocked until Shipyard has a required producer behavior contract.
 func observeCheckProducers(ctx context.Context, c ghapi.Client, p Policy, d Desired, id int64, defaultBranch string, observations []Observation) {
 	for i, requirement := range d.Requirements {
-		if requirement.Capability != "github-required-checks" || observations[i].Status != Observed {
+		if requirement.Capability != "github-required-checks" || !digest(requirement.Desired) || observations[i].Status != Observed {
 			continue
 		}
 		var facts requiredCheckMetadata
@@ -98,9 +98,7 @@ func observeCheckProducers(ctx context.Context, c ghapi.Client, p Policy, d Desi
 				evidence.Jobs = []checkProducerJob{}
 			}
 		}
-		if digest(requirement.Desired) {
-			evidence.DeclaredContextsSHA256 = requirement.Desired
-		}
+		evidence.DeclaredContextsSHA256 = requirement.Desired
 		facts.ProducerEvidence = &evidence
 		if value, err := json.Marshal(facts); err == nil {
 			observations[i].Value = string(value)

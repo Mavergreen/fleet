@@ -76,7 +76,8 @@ func TestSecretInspectionPartialSSOIsNotMissingConfiguration(t *testing.T) {
 	}))
 	defer server.Close()
 	recorder := newDiagnosticClient(ghapi.New("credential-do-not-report", ghapi.Options{BaseURL: server.URL}))
-	status, value, _ := observeSigningSecret(context.Background(), recorder, "o/r", 17, false)
+	secrets := secretReader{client: recorder, repository: "o/r"}
+	status, value, _ := secrets.signingSecret(context.Background(), 17, false)
 	if status != CannotRead || value != "" {
 		t.Fatalf("partial inspection became absence or scope evidence: %s %s", status, value)
 	}

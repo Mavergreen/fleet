@@ -53,11 +53,13 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 		case "/user":
 			fmt.Fprint(w, "{\"id\":7,\"login\":\"operator\"}")
 		case "/repos/" + testRepo:
-			fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false,\"allow_auto_merge\":true,\"default_branch\":\"main\"}")
+			fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false,\"visibility\":\"public\",\"allow_auto_merge\":true,\"default_branch\":\"main\"}")
 		case "/repos/" + testRepo + "/commits/main":
 			fmt.Fprintf(w, `{"sha":%q}`, revision)
 		case "/repos/" + testRepo + "/commits/" + revision + "/check-runs":
 			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+		case "/repos/" + testRepo + "/actions/secrets":
+			fmt.Fprint(w, `{"total_count":0,"secrets":[]}`)
 		case "/repos/" + testRepo + "/topics":
 			fmt.Fprint(w, "{\"names\":[\"mavergreen\",\"mavericks\",\"macos\",\"osx\",\"retrocomputing\",\"cli\"]}")
 		case "/repos/" + testRepo + "/actions/permissions/workflow":
@@ -86,7 +88,7 @@ func TestNativeAppGrantRetainsFullAuditRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.Desired.Requirements) != 5 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
+	if len(audit.Desired.Requirements) != 11 || audit.Evaluation.Complete || len(audit.Evaluation.Operations) != 1 || audit.Evaluation.Operations[0].Name != "grant-app-repository" {
 		t.Fatalf("native App intent or full requirements lost: %+v", audit.Evaluation)
 	}
 	blocked, appFail := false, false

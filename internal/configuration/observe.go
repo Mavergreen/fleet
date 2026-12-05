@@ -57,11 +57,18 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 	}
 	base := "/repos/" + d.Repository
 	var repository struct {
-		ID             int64 `json:"id"`
-		Private        *bool `json:"private"`
-		AllowAutoMerge *bool `json:"allow_auto_merge"`
+		ID             int64  `json:"id"`
+		FullName       string `json:"full_name"`
+		Visibility     string `json:"visibility"`
+		Private        *bool  `json:"private"`
+		AllowAutoMerge *bool  `json:"allow_auto_merge"`
 	}
 	repoErr := c.Get(ctx, base, &repository)
+	secrets := secretReader{client: counted, repository: d.Repository}
+	var topicsStatus ObservationStatus
+	var topicsValue string
+	var checkStatus ObservationStatus
+	var checkValue, checkLocator string
 	result := make([]Observation, 0, len(d.Requirements))
 	for _, r := range d.Requirements {
 		o := Observation{Rule: r.Rule, Subject: r.Subject, Principal: principal.Host + "/" + principal.Login, Status: CannotRead, Value: "", Locator: base, SampledAt: now.UTC().Format(time.RFC3339)}
@@ -73,20 +80,23 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 				o.Status = Observed
 				o.Value = strconv.FormatBool(*repository.AllowAutoMerge)
 			}
+		case "github-repository-visibility":
+			if repoErr != nil {
+				o.Status = readStatus(repoErr)
+			} else if repository.ID > 0 && r.Subject == d.Repository && strings.EqualFold(repository.FullName, d.Repository) {
+				switch repository.Visibility {
+				case "public", "private", "internal":
+					o.Status = Observed
+					o.Value = repository.Visibility
+				}
+			}
 		case "github-topics":
 			o.Locator = base + "/topics"
-			var v struct {
-				Names *[]string `json:"names"`
-			}
-			if err := c.Get(ctx, o.Locator, &v); err != nil {
-				o.Status = readStatus(err)
-			} else if v.Names != nil {
-				data, err := json.Marshal(*v.Names)
-				if err != nil {
-					return nil, ErrProtocol
+			if r.Subject == d.Repository {
+				if topicsStatus == "" {
+					topicsStatus, topicsValue = observeRepositoryTopics(ctx, c, o.Locator)
 				}
-				o.Status = Observed
-				o.Value = string(data)
+				o.Status, o.Value = topicsStatus, topicsValue
 			}
 		case "github-actions-policy":
 			o.Locator = base + "/actions/permissions/workflow"
@@ -109,16 +119,26 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 			o.Locator = base + "/branches/main/protection/required_status_checks"
 			if repoErr != nil {
 				o.Status = readStatus(repoErr)
-			} else if repository.ID > 0 {
-				o.Status, o.Value, o.Locator = observeRequiredChecks(ctx, c, d.Repository, repository.ID)
+			} else if repository.ID > 0 && r.Subject == d.Repository {
+				if checkStatus == "" {
+					checkStatus, checkValue, checkLocator = observeRequiredChecks(ctx, c, d.Repository, repository.ID)
+				}
+				o.Status, o.Value, o.Locator = checkStatus, checkValue, checkLocator
 			}
 		case "github-secret-runtime":
 			o.Locator = "unavailable:workflow-runtime-proof:" + d.Repository
+		case "github-organization-secret-shadowing":
+			o.Locator = secrets.location()
+			if repoErr != nil {
+				o.Status = readStatus(repoErr)
+			} else if repository.ID > 0 && r.Subject == d.Repository && strings.EqualFold(repository.FullName, d.Repository) {
+				o.Status, o.Value = secrets.organizationShadows(ctx, r.Desired)
+			}
 		case "github-secret-eligibility":
 			if repoErr != nil {
 				o.Status = readStatus(repoErr)
 			} else if repository.ID > 0 && repository.Private != nil && r.Desired == "organization" {
-				o.Status, o.Value, o.Locator = observeSigningSecret(ctx, counted, d.Repository, repository.ID, *repository.Private)
+				o.Status, o.Value, o.Locator = secrets.signingSecret(ctx, repository.ID, *repository.Private)
 			}
 		case "github-app-access":
 			if repoErr != nil {
@@ -134,4 +154,21 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 		result = append(result, o)
 	}
 	return result, nil
+}
+
+func observeRepositoryTopics(ctx context.Context, c ghapi.Client, locator string) (ObservationStatus, string) {
+	var topics struct {
+		Names *[]string `json:"names"`
+	}
+	if err := c.Get(ctx, locator, &topics); err != nil {
+		return readStatus(err), ""
+	}
+	if topics.Names == nil {
+		return CannotRead, ""
+	}
+	data, err := json.Marshal(*topics.Names)
+	if err != nil {
+		return CannotRead, ""
+	}
+	return Observed, string(data)
 }

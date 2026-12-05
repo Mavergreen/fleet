@@ -45,23 +45,54 @@ func TestShipyardPolicyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Requirements) != 4 {
+	if len(d.Requirements) != 10 {
 		t.Fatalf("incomplete baseline: %+v", d.Requirements)
 	}
 	obs := []Observation{}
 	for _, r := range d.Requirements {
 		v := "unavailable"
-		if r.Capability == "github-automerge" {
+		switch r.Capability {
+		case "github-automerge":
 			v = "false"
+		case "github-repository-visibility":
+			v = "public"
+		case "github-organization-secret-shadowing":
+			v = "[]"
+		case "github-topics":
+			v = `["mavergreen","mavericks","macos","osx","retrocomputing","cli"]`
 		}
-		obs = append(obs, Observation{Rule: r.Rule, Subject: r.Subject, Principal: "operator", Status: Observed, Value: v, Locator: "repos/Mavergreen/demo", SampledAt: "2026-12-02T00:00:00Z"})
+		locator := "/repos/Mavergreen/demo"
+		switch r.Capability {
+		case "github-topics":
+			locator += "/topics"
+		case "github-organization-secret-shadowing":
+			locator += "/actions/secrets"
+		}
+		obs = append(obs, Observation{Rule: r.Rule, Subject: r.Subject, Principal: "operator", Status: Observed, Value: v, Locator: locator, SampledAt: "2026-12-02T00:00:00Z"})
 	}
 	e, err := policy.Evaluate(context.Background(), d, obs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Complete || len(e.Verdicts) != 4 || len(e.Operations) != 1 || e.Operations[0].Name != "set-repository-automerge" {
+	if e.Complete || len(e.Verdicts) != 10 || len(e.Operations) != 1 || e.Operations[0].Name != "set-repository-automerge" {
 		t.Fatalf("unsafe or incomplete evaluation: %+v", e)
+	}
+	wantPass := map[string]bool{
+		"org-secret-only":             true,
+		"repo-public":                 true,
+		"github-topics":               true,
+		"repository-family-topics":    true,
+		"repository-kind-topic":       true,
+		"repository-topic-validity":   true,
+		"repository-topics-exemption": true,
+	}
+	for _, verdict := range e.Verdicts {
+		if verdict.Status == "pass" {
+			delete(wantPass, verdict.Rule)
+		}
+	}
+	if len(wantPass) != 0 {
+		t.Fatalf("native verdicts did not pass: %v", wantPass)
 	}
 	plan, err := BuildPlan(d, obs, e, 123, "operator", 7)
 	if err != nil {
@@ -108,4 +139,31 @@ func TestShipyardPolicyIntegration(t *testing.T) {
 	if changed.SourceDigest == d.SourceDigest {
 		t.Fatal("changed source retained previous desired identity")
 	}
+
+	caller := []byte("on: push\njobs:\n  settled:\n    uses: Mavergreen/shipyard/.github/workflows/ingredients-settled.yml@v1\n")
+	if err := os.WriteFile(filepath.Join(root, ".github", "workflows", "ingredients-settled.yml"), caller, 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".github/workflows/ingredients-settled.yml")
+	git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "adopt settled caller")
+
+	optedIn, err := policy.Export(context.Background(), root, testRepo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const checkMetadata = `{"schema":"github-required-check-metadata/v1","repository_id":123,"branch":"main","legacy":{"strict":false,"contexts":["ingredients-settled"],"checks":[]},"rules":[]}`
+	settledObservation := Observation{
+		Rule: "settled-required", Subject: testRepo, Principal: "operator", Status: Observed, Value: checkMetadata,
+		Locator: "required-check-metadata:" + testRepo + "/main", SampledAt: "2026-12-02T00:00:00Z",
+	}
+	settled, err := policy.Evaluate(context.Background(), optedIn, []Observation{settledObservation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verdict := range settled.Verdicts {
+		if verdict.Rule == "settled-required" && verdict.Status == "pass" && len(settled.Operations) == 0 {
+			return
+		}
+	}
+	t.Fatalf("missing read-only status verdict after opt-in: %+v", settled)
 }

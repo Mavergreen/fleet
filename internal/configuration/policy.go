@@ -181,7 +181,7 @@ func headers(kind string, d Desired) [][]string {
 func key(rule, subject string) string { return rule + "\x00" + subject }
 func capability(value string) bool {
 	switch value {
-	case "github-automerge", "github-required-checks", "github-actions-policy", "github-secret-eligibility", "github-secret-runtime", "github-app-access", "github-package-access", "github-topics":
+	case "github-automerge", "github-required-checks", "github-actions-policy", "github-secret-eligibility", "github-secret-runtime", "github-app-access", "github-package-access", "github-topics", "github-repository-visibility", "github-organization-secret-shadowing":
 		return true
 	}
 	return false

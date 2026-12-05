@@ -3,6 +3,7 @@ package configuration
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/Mavergreen/fleet/internal/ghapi"
@@ -24,39 +25,82 @@ type secretMetadata struct {
 	Visibility string `json:"visibility"`
 }
 
-func findListedSecret(ctx context.Context, c ghapi.Client, location, name string) (*secretMetadata, error) {
-	var match *secretMetadata
-	names := map[string]bool{}
+var secretMetadataName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func listSecretMetadata(ctx context.Context, c ghapi.Client, location string) (map[string]secretMetadata, error) {
+	secrets := map[string]secretMetadata{}
 	_, err := ghapi.GetCountedCollection(ctx, c, location+"?per_page=100", "secrets", func(raw json.RawMessage) error {
 		var v secretMetadata
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return err
 		}
-		key := strings.ToLower(v.Name)
-		if strings.TrimSpace(key) == "" || names[key] {
+		name := strings.ToUpper(v.Name)
+		if _, exists := secrets[name]; !secretMetadataName.MatchString(v.Name) || exists {
 			return ErrProtocol
 		}
-		names[key] = true
-		if strings.EqualFold(v.Name, name) {
-			match = &v
-		}
+		secrets[name] = v
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return match, nil
+	return secrets, nil
 }
 
-func observeSigningSecret(ctx context.Context, c ghapi.Client, repository string, id int64, private bool) (ObservationStatus, string, string) {
+type secretReader struct {
+	client            ghapi.Client
+	repository        string
+	repositoryRead    bool
+	repositorySecrets map[string]secretMetadata
+	repositoryError   error
+}
+
+func (s *secretReader) location() string {
+	return "/repos/" + s.repository + "/actions/secrets"
+}
+
+func (s *secretReader) readRepositorySecrets(ctx context.Context) (map[string]secretMetadata, error) {
+	if !s.repositoryRead {
+		s.repositorySecrets, s.repositoryError = listSecretMetadata(ctx, s.client, s.location())
+		s.repositoryRead = true
+	}
+	return s.repositorySecrets, s.repositoryError
+}
+
+func (s *secretReader) organizationShadows(ctx context.Context, reserved string) (ObservationStatus, string) {
+	secrets, err := s.readRepositorySecrets(ctx)
+	if err != nil {
+		return readStatus(err), ""
+	}
+	shadows := []string{}
+	seen := map[string]bool{}
+	for _, name := range strings.Split(reserved, ",") {
+		if !secretMetadataName.MatchString(name) || name != strings.ToUpper(name) || seen[name] {
+			return CannotRead, ""
+		}
+		seen[name] = true
+		if _, exists := secrets[name]; exists {
+			shadows = append(shadows, name)
+		}
+	}
+	data, err := json.Marshal(shadows)
+	if err != nil {
+		return CannotRead, ""
+	}
+	return Observed, string(data)
+}
+
+func (s *secretReader) signingSecret(ctx context.Context, id int64, private bool) (ObservationStatus, string, string) {
+	repository := s.repository
 	owner := strings.SplitN(repository, "/", 2)[0]
 	location := "/orgs/" + owner + "/actions/secrets"
 	facts := secretFacts{Name: "SPARKLE_PRIVATE_KEY", RepositoryID: id, RepositoryPrivate: private}
-	orgSecret, err := findListedSecret(ctx, c, location, facts.Name)
+	orgSecrets, err := listSecretMetadata(ctx, s.client, location)
 	if err != nil {
 		return readStatus(err), "", location
 	}
-	if orgSecret == nil {
+	orgSecret, exists := orgSecrets[facts.Name]
+	if !exists {
 		return Missing, "", location
 	}
 	facts.Visibility = orgSecret.Visibility
@@ -66,7 +110,7 @@ func observeSigningSecret(ctx context.Context, c ghapi.Client, repository string
 		ids := map[int64]bool{}
 		names := map[string]bool{}
 		ownerPrefix := strings.ToLower(owner) + "/"
-		_, err = ghapi.GetCountedCollection(ctx, c, location+"?per_page=100", "repositories", func(raw json.RawMessage) error {
+		_, err = ghapi.GetCountedCollection(ctx, s.client, location+"?per_page=100", "repositories", func(raw json.RawMessage) error {
 			var v struct {
 				ID       int64  `json:"id"`
 				FullName string `json:"full_name"`
@@ -95,12 +139,12 @@ func observeSigningSecret(ctx context.Context, c ghapi.Client, repository string
 	default:
 		return CannotRead, "", location
 	}
-	location = "/repos/" + repository + "/actions/secrets"
-	repoSecret, err := findListedSecret(ctx, c, location, facts.Name)
+	location = s.location()
+	repoSecrets, err := s.readRepositorySecrets(ctx)
 	if err != nil {
 		return readStatus(err), "", location
 	}
-	facts.Shadow = repoSecret != nil
+	_, facts.Shadow = repoSecrets[facts.Name]
 	data, err := json.Marshal(facts)
 	if err != nil {
 		return CannotRead, "", location
