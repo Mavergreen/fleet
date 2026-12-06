@@ -16,6 +16,7 @@ type PackageGrantObserver interface {
 }
 
 type PackageGrantPreview struct {
+	EvidenceKind       string            `json:"evidence_kind"`
 	ExecutionAuthority string            `json:"execution_authority"`
 	Repository         string            `json:"repository"`
 	RepositoryID       int64             `json:"repository_id"`
@@ -73,6 +74,7 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		return PackageGrantPreview{}, ErrProtocol
 	}
 	report := PackageGrantPreview{
+		EvidenceKind:       "package-access-preview/v1",
 		ExecutionAuthority: "none", Repository: d.Repository, ResourceName: name,
 		SourceRevision: d.Revision, SourceDigest: d.SourceDigest,
 	}

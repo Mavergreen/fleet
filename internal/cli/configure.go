@@ -196,7 +196,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 			return blocked(configuration.ErrStale)
 		}
 		if asJSON {
-			err = render.JSON(e.Stdout, "configure", preview, now)
+			err = render.JSON(e.Stdout, "configure", preview, e.Now())
 		} else if preview.Complete {
 			_, err = fmt.Fprintf(e.Stdout, "%s %s observed role %q, needs write grant %t\nexecution authority none\n",
 				preview.Repository, preview.ResourceName, preview.CurrentRole, preview.NeedsChange)

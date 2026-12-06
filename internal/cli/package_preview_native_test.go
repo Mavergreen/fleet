@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,14 +106,45 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		return ""
 	}
 	args := []string{"configure", "--json", "--root", root, "--repo", "Mavergreen/widget", "--preview-package-access", worker}
+	ingest := func(want int, appStatus, packageStatus string) {
+		t.Helper()
+		if os.Getenv("SHIPYARD_PACKAGE_RECEIPT_TEST") == "" {
+			return
+		}
+		evidence := filepath.Join(base, "fleet-package-receipt.json")
+		if err := os.WriteFile(evidence, out.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		rev, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command("/bin/sh", filepath.Join(filepath.Dir(program), "app-package-grants.sh"),
+			"--root", root, "--repo", "Mavergreen/widget", "--revision", strings.TrimSpace(string(rev)), "--observations", evidence)
+		data, err := command.CombinedOutput()
+		status := 0
+		if err != nil {
+			var failed *exec.ExitError
+			if !errors.As(err, &failed) {
+				t.Fatal(err)
+			}
+			status = failed.ExitCode()
+		}
+		if status != want || !strings.Contains(string(data), "identity\tvm-package-grant\t"+packageStatus+"\n") ||
+			!strings.Contains(string(data), "identity\tpins-app-metadata\t"+appStatus+"\n") {
+			t.Fatalf("receipt validation returned %d, want %d (App %s, package %s): %s", status, want, appStatus, packageStatus, data)
+		}
+	}
 	if code := Run(args, e); code != 0 {
 		t.Fatalf("preview exit %d: %s\n%s", code, out, errs)
 	}
-	for _, value := range []string{`"execution_authority": "none"`, `"source_revision":`, `"resource_id": 38`, `"actor_id": 13`, `"current_role": "read"`, `"needs_change": true`} {
+	for _, value := range []string{`"evidence_kind": "package-access-preview/v1"`, `"execution_authority": "none"`, `"source_revision":`, `"resource_id": 38`, `"actor_id": 13`, `"current_role": "read"`, `"needs_change": true`} {
 		if !strings.Contains(out.String(), value) {
 			t.Fatalf("missing %s: %s", value, out)
 		}
 	}
+	ingest(1, "not-applicable", "fail")
+
 	out.Reset()
 	observingWorker := "#!/bin/sh\n: > '" + strings.ReplaceAll(recheckMarker, "'", "'\\''") + "'\n" +
 		strings.TrimPrefix(line, "#!/bin/sh\n")
@@ -127,6 +159,7 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 			t.Fatalf("missing %s from blocked recheck: %s", value, out)
 		}
 	}
+	ingest(2, "not-applicable", "blocked")
 	if err := os.Remove(recheckMarker); err != nil {
 		t.Fatalf("local observer was not invoked: %v", err)
 	}
@@ -153,6 +186,34 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 	if code := Run(append(args, "--apply"), e); code != 2 || out.Len() != 0 {
 		t.Fatalf("package preview accepted apply: %d %s", code, out)
 	}
+	if os.Getenv("SHIPYARD_PACKAGE_RECEIPT_TEST") == "" {
+		return
+	}
+	packageDenied.Store(false)
+	writeWorker := strings.TrimSuffix(line, "\n") + " fixture-write\n"
+	if err := os.WriteFile(worker, []byte(writeWorker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run(args, e); code != 0 {
+		t.Fatalf("write role preview exit %d: %s\n%s", code, out, errs)
+	}
+	ingest(0, "not-applicable", "pass")
+
+	const appStep = "      - uses: actions/create-github-app-token@v2\n" +
+		"        with:\n          app-id: ${{ vars.PINS_BOT_APP_ID }}\n          private-key: ${{ secrets.PINS_BOT_PRIVATE_KEY }}\n"
+	if err := os.WriteFile(filepath.Join(workflows, "ci.yml"), []byte(workflow+appStep), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commit := exec.Command("git", "-C", root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+		"-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-qam", "declare App access")
+	if data, err := commit.CombinedOutput(); err != nil {
+		t.Fatalf("commit App fixture: %s %v", data, err)
+	}
+	out.Reset()
+	if code := Run(args, e); code != 0 {
+		t.Fatalf("mixed workflow preview exit %d: %s\n%s", code, out, errs)
+	}
+	ingest(2, "blocked", "pass")
 }
 
 func TestPackagePreviewBrowserWorker(t *testing.T) {
@@ -173,13 +234,19 @@ func TestPackagePreviewBrowserWorker(t *testing.T) {
 			bytes.Contains(data, []byte("preview-fixture-token")) {
 			t.Fatal("invalid package review worker request")
 		}
+		role := "read"
+		for _, option := range os.Args {
+			if option == "fixture-write" {
+				role = "write"
+			}
+		}
 		reply := browser.Reply{
 			Schema: browser.Schema, RequestID: request.ID,
 			RequestDigest: fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSuffix(data, []byte("\n")))),
 			Target:        request.Target, Actor: request.Actor,
 			Complete: true, State: "observed",
 			Observation: &browser.Observation{
-				SampledAt: request.CreatedAt, Grants: []browser.Grant{{RepositoryID: 42, Role: "read"}},
+				SampledAt: request.CreatedAt, Grants: []browser.Grant{{RepositoryID: 42, Role: role}},
 			},
 		}
 		if err := json.NewEncoder(os.Stdout).Encode(reply); err != nil {
