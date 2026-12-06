@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"github.com/Mavergreen/fleet/internal/hostexec"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // ExecRunner executes an explicitly selected trusted policy installation. The
@@ -89,15 +91,7 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 // VerifyRepositoryOrigin uses the installed policy's exact origin reader
 // with the same isolated environment as policy export.
 func (r *ExecRunner) VerifyRepositoryOrigin(ctx context.Context, repository string) error {
-	if r == nil {
-		return ErrUnavailable
-	}
-	reader := filepath.Join(filepath.Dir(r.program), "git-read.sh")
-	info, err := os.Lstat(reader)
-	if err != nil || !info.Mode().IsRegular() {
-		return ErrUnavailable
-	}
-	result, err := r.run(ctx, reader, []string{r.root, "github-repository"}, nil)
+	result, err := r.repositoryOrigin(ctx)
 	if err != nil {
 		return err
 	}
@@ -108,6 +102,52 @@ func (r *ExecRunner) VerifyRepositoryOrigin(ctx context.Context, repository stri
 		return ErrStale
 	}
 	return nil
+}
+
+// CheckReadOnlyAuditOrigin accepts an explicit repository when the installed
+// reader recognizes no unique GitHub origin. A recognized origin binds the
+// audit until it finishes.
+func (r *ExecRunner) CheckReadOnlyAuditOrigin(ctx context.Context, repository string, previouslyKnown bool) (bool, error) {
+	if !validRepository(repository) {
+		return false, ErrProtocol
+	}
+	result, err := r.repositoryOrigin(ctx)
+	if err != nil {
+		return false, err
+	}
+	switch result.ExitCode {
+	case 0:
+	case 1, 2:
+		if previouslyKnown {
+			return false, fmt.Errorf("%w: checkout GitHub origin became unavailable", ErrStale)
+		}
+		return false, nil
+	default:
+		return false, ErrUnavailable
+	}
+	observed := strings.TrimSuffix(string(result.Stdout), "\n")
+	if !bytes.HasSuffix(result.Stdout, []byte("\n")) || !validRepository(observed) {
+		return false, fmt.Errorf("%w: invalid checkout GitHub origin", ErrProtocol)
+	}
+	if !strings.EqualFold(observed, repository) {
+		return false, fmt.Errorf("%w: checkout GitHub origin disagrees with the requested repository", ErrStale)
+	}
+	return true, nil
+}
+
+func (r *ExecRunner) repositoryOrigin(ctx context.Context) (RunResult, error) {
+	if r == nil {
+		return RunResult{}, ErrUnavailable
+	}
+	reader := filepath.Join(filepath.Dir(r.program), "git-read.sh")
+	info, err := os.Lstat(reader)
+	if os.IsNotExist(err) {
+		return RunResult{ExitCode: 2}, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return RunResult{}, ErrUnavailable
+	}
+	return r.run(ctx, reader, []string{r.root, "github-repository"}, nil)
 }
 
 func (r *ExecRunner) run(ctx context.Context, program string, args []string, input []byte) (RunResult, error) {

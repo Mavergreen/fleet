@@ -170,6 +170,13 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
+	readOnlyAudit := !*apply && !packageSelected
+	knownOrigin := false
+	if readOnlyAudit {
+		if knownOrigin, err = runner.CheckReadOnlyAuditOrigin(ctx, *repository, false); err != nil {
+			return blocked(err)
+		}
+	}
 	client, err := connectScoped(e, absolute)
 	if err != nil {
 		return blocked(err)
@@ -225,6 +232,11 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	}
 	if err != nil {
 		return blocked(err)
+	}
+	if readOnlyAudit {
+		if _, err := runner.CheckReadOnlyAuditOrigin(ctx, *repository, knownOrigin); err != nil {
+			return blocked(err)
+		}
 	}
 	report.recordAudit(audit)
 	if *dry || *apply {
