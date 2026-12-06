@@ -13,7 +13,11 @@ var ErrProtocol = errors.New("invalid Shipyard policy protocol")
 var ErrUnavailable = errors.New("trusted Shipyard policy unavailable")
 
 // Policy invokes only pure installed-policy verbs, never the remote facade.
-type Policy struct{ Runner PolicyRunner }
+type Policy struct {
+	Runner PolicyRunner
+	// ApplyOriginKnown records a matching origin from the initial audit.
+	ApplyOriginKnown bool
+}
 
 func encodeField(value string) (string, error) {
 	if !utf8.ValidString(value) {

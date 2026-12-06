@@ -143,8 +143,27 @@ func Apply(ctx context.Context, c ghapi.Client, p Policy, planned Plan, root str
 	if now == nil || !validRepository(planned.Repository) {
 		return out, ErrProtocol
 	}
+	knownOrigin := p.ApplyOriginKnown
+	checkOrigin := func() error {
+		runner, ok := p.Runner.(*ExecRunner)
+		if !ok {
+			if knownOrigin {
+				return ErrUnavailable
+			}
+			return nil
+		}
+		var err error
+		knownOrigin, err = runner.CheckAuditOrigin(ctx, planned.Repository, knownOrigin)
+		return err
+	}
+	if err := checkOrigin(); err != nil {
+		return out, err
+	}
 	fresh, err := Audit(ctx, c, p, root, planned.Repository, "HEAD", now())
 	if err != nil {
+		return out, err
+	}
+	if err := checkOrigin(); err != nil {
 		return out, err
 	}
 	freshPlan, err := fresh.Plan()
@@ -204,9 +223,15 @@ func Apply(ctx context.Context, c ghapi.Client, p Policy, planned Plan, root str
 		if err != nil {
 			return out, err
 		}
+		if err := checkOrigin(); err != nil {
+			return out, err
+		}
 		writeErr := repairs[i](ctx)
 		receipt := Result{Operation: op, Submitted: writeErr == nil}
 		after, err := Audit(ctx, c, p, root, planned.Repository, "HEAD", now())
+		if err == nil {
+			err = checkOrigin()
+		}
 		if err != nil {
 			receipt.Detail = "submission attempted; fresh readback unavailable"
 			out.Results = append(out.Results, receipt)

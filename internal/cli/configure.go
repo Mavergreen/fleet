@@ -170,10 +170,9 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
-	readOnlyAudit := !*apply && !packageSelected
 	knownOrigin := false
-	if readOnlyAudit {
-		if knownOrigin, err = runner.CheckReadOnlyAuditOrigin(ctx, *repository, false); err != nil {
+	if !packageSelected {
+		if knownOrigin, err = runner.CheckAuditOrigin(ctx, *repository, false); err != nil {
 			return blocked(err)
 		}
 	}
@@ -233,10 +232,8 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		return blocked(err)
 	}
-	if readOnlyAudit {
-		if _, err := runner.CheckReadOnlyAuditOrigin(ctx, *repository, knownOrigin); err != nil {
-			return blocked(err)
-		}
+	if knownOrigin, err = runner.CheckAuditOrigin(ctx, *repository, knownOrigin); err != nil {
+		return blocked(err)
 	}
 	report.recordAudit(audit)
 	if *dry || *apply {
@@ -247,7 +244,7 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		report.Plan = &plan
 	}
 	if *apply {
-		applied, err := configuration.Apply(ctx, client, configuration.Policy{Runner: runner}, *report.Plan, absolute, e.Now)
+		applied, err := configuration.Apply(ctx, client, configuration.Policy{Runner: runner, ApplyOriginKnown: knownOrigin}, *report.Plan, absolute, e.Now)
 		report.Results = applied.Results
 		if err != nil {
 			return blocked(err)

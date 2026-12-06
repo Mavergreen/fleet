@@ -104,10 +104,10 @@ func (r *ExecRunner) VerifyRepositoryOrigin(ctx context.Context, repository stri
 	return nil
 }
 
-// CheckReadOnlyAuditOrigin accepts an explicit repository when the installed
+// CheckAuditOrigin accepts an explicit repository when the installed
 // reader recognizes no unique GitHub origin. A recognized origin binds the
 // audit until it finishes.
-func (r *ExecRunner) CheckReadOnlyAuditOrigin(ctx context.Context, repository string, previouslyKnown bool) (bool, error) {
+func (r *ExecRunner) CheckAuditOrigin(ctx context.Context, repository string, previouslyKnown bool) (bool, error) {
 	if !validRepository(repository) {
 		return false, ErrProtocol
 	}

@@ -33,6 +33,8 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	const repository = "Mavergreen/demo"
+	const matchingOrigin = "https://github.com/" + repository + ".git"
+	const conflictingOrigin = "https://github.com/Mavergreen/other.git"
 	const repoPath = "/repos/" + repository
 	const actionsPath = repoPath + "/actions/permissions/workflow"
 	const actionsRule = "github-actions-policy"
@@ -48,7 +50,7 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 	}
 	git("init", "-q")
 	git("symbolic-ref", "HEAD", "refs/heads/main")
-	git("remote", "add", "origin", "https://github.com/"+repository+".git")
+	git("remote", "add", "origin", matchingOrigin)
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("synthetic fixture\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +64,35 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 		replaced     bool
 		defaultMoved bool
 		denied       bool
+		wrongOrigin  bool
+		moveOriginAt int
+		originFree   bool
 	}{
 		{name: "already configured", configured: true},
 		{name: "write then repeat"},
 		{name: "repository identity changed", replaced: true},
 		{name: "default branch changed", defaultMoved: true},
 		{name: "permissions unreadable", denied: true},
+		{name: "conflicting existing origin", wrongOrigin: true},
+		{name: "origin changes during initial audit", moveOriginAt: 1},
+		{name: "origin changes just before submission", moveOriginAt: 3},
+		{name: "explicit repository without origin", originFree: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.wrongOrigin {
+				git("remote", "set-url", "origin", conflictingOrigin)
+			}
+			if tc.originFree {
+				git("remote", "remove", "origin")
+			}
+			t.Cleanup(func() {
+				if tc.originFree {
+					git("remote", "add", "origin", matchingOrigin)
+				} else {
+					git("remote", "set-url", "origin", matchingOrigin)
+				}
+			})
+			originBlocked := tc.wrongOrigin || tc.moveOriginAt > 0
 			var mu sync.Mutex
 			var writes []string
 			var events []string
@@ -109,6 +132,13 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 					fmt.Fprint(w, `{"id":7,"login":"operator"}`)
 				case repoPath:
 					identityReads++
+					if tc.moveOriginAt == identityReads {
+						if err := exec.Command("git", "-C", root, "remote", "set-url", "origin", conflictingOrigin).Run(); err != nil {
+							t.Errorf("could not change fixture origin: %v", err)
+							w.WriteHeader(http.StatusInternalServerError)
+							return
+						}
+					}
 					id := 42
 					if tc.replaced && identityReads > 1 {
 						id = 43
@@ -163,7 +193,10 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 					t.Fatal(err)
 				}
 				if code != wantExit {
-					t.Fatalf("configure --apply exit %d, want %d\n%s\n%s", code, wantExit, output, stderr.String())
+					mu.Lock()
+					afterWrites := append([]string{}, writes...)
+					mu.Unlock()
+					t.Fatalf("configure --apply exit %d, want %d, fake writes=%v\n%s\n%s", code, wantExit, afterWrites, output, stderr.String())
 				}
 				if strings.Contains(string(output)+stderr.String(), "native-fixture-token") {
 					t.Fatal("credential disclosed by configure")
@@ -172,12 +205,12 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 				if err := json.Unmarshal(output, &report); err != nil {
 					t.Fatalf("decode configure report: %v\n%s", err, output)
 				}
-				if report.SourceRevision != revision || report.Principal == nil || report.Principal.ID != 7 {
+				if !originBlocked && (report.SourceRevision != revision || report.Principal == nil || report.Principal.ID != 7) {
 					t.Fatalf("configure did not retain the bound source and account: %+v", report)
 				}
 				return report
 			}
-			valid := !tc.replaced && !tc.defaultMoved && !tc.denied
+			valid := !tc.replaced && !tc.defaultMoved && !tc.denied && !originBlocked
 			wantExit := 1
 			if valid {
 				wantExit = 0
@@ -195,7 +228,11 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 					t.Fatal("missing configuration refusal verdict")
 				}
 				refusal := report.Verdicts[len(report.Verdicts)-1]
-				if refusal.Rule != "configuration-audit" || refusal.Subject != repository || refusal.Status != "blocked" || refusal.Remedy != wantReason.Error() {
+				reasonMatches := refusal.Remedy == wantReason.Error()
+				if originBlocked {
+					reasonMatches = strings.Contains(refusal.Remedy, "origin")
+				}
+				if refusal.Rule != "configuration-audit" || refusal.Subject != repository || refusal.Status != "blocked" || !reasonMatches {
 					t.Fatalf("configuration refusal = %+v, want %s", refusal, wantReason)
 				}
 			}
@@ -216,6 +253,9 @@ func TestNativeConfigureActionsApply(t *testing.T) {
 			defer mu.Unlock()
 			if len(writes) != wantWrites || replacementSeen != tc.replaced || defaultChangeSeen != tc.defaultMoved {
 				t.Fatalf("writes=%v, want %d; replacement observed=%t; default branch change observed=%t", writes, wantWrites, replacementSeen, defaultChangeSeen)
+			}
+			if originBlocked && identityReads != tc.moveOriginAt {
+				t.Fatalf("origin refusal occurred after %d repository reads; want %d", identityReads, tc.moveOriginAt)
 			}
 			if wantWrites == 1 && !strings.Contains(strings.Join(events, "\n"), "GET different pair\nPUT desired pair\nGET desired pair") {
 				t.Fatalf("Actions write lacked adjacent fresh metadata and readback: %v", events)
