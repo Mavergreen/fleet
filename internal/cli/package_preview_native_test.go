@@ -50,6 +50,14 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		}
 	}
 	var packageDenied atomic.Bool
+	var replaceOrigin atomic.Bool
+	var providerReads atomic.Int64
+	setOrigin := func(url string) error {
+		if data, err := exec.Command("git", "-C", root, "remote", "set-url", "origin", url).CombinedOutput(); err != nil {
+			return fmt.Errorf("set fixture origin: %s: %w", data, err)
+		}
+		return nil
+	}
 	recheckMarker := filepath.Join(base, "local observation complete")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -57,9 +65,17 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		providerReads.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/user":
+			if replaceOrigin.Swap(false) {
+				if err := setOrigin("https://github.com/Mavergreen/other.git"); err != nil {
+					t.Error(err)
+					http.Error(w, "fixture could not replace origin", http.StatusInternalServerError)
+					return
+				}
+			}
 			fmt.Fprint(w, `{"id":13,"login":"reviewer","type":"User"}`)
 		case "/repos/Mavergreen/widget":
 			fmt.Fprint(w, `{"id":42,"full_name":"Mavergreen/widget","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
@@ -144,6 +160,46 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		}
 	}
 	ingest(1, "not-applicable", "fail")
+
+	assertOriginBlocked := func() {
+		t.Helper()
+		out.Reset()
+		if code := Run(args, e); code == 0 || strings.Contains(out.String(), "package-access-preview/v1") ||
+			!strings.Contains(out.String(), `"status": "blocked"`) {
+			t.Fatalf("unbound origin admitted by package preview, exit %d: %s\n%s", code, out, errs)
+		}
+	}
+	resetOrigin := func() {
+		t.Helper()
+		if err := setOrigin("https://github.com/Mavergreen/widget.git"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustReadNoProvider := func(before int64) {
+		t.Helper()
+		if providerReads.Load() != before {
+			t.Fatal("provider called while the initial source origin was unbound")
+		}
+	}
+	reads := providerReads.Load()
+	if err := setOrigin("https://github.com/Mavergreen/other.git"); err != nil {
+		t.Fatal(err)
+	}
+	assertOriginBlocked()
+	mustReadNoProvider(reads)
+	unset := exec.Command("git", "-C", root, "config", "--local", "--unset", "remote.origin.url")
+	if data, err := unset.CombinedOutput(); err != nil {
+		t.Fatalf("unset fixture origin: %s: %v", data, err)
+	}
+	assertOriginBlocked()
+	mustReadNoProvider(reads)
+	resetOrigin()
+	replaceOrigin.Store(true)
+	assertOriginBlocked()
+	if replaceOrigin.Load() {
+		t.Fatal("provider did not change the origin during preview")
+	}
+	resetOrigin()
 
 	out.Reset()
 	observingWorker := "#!/bin/sh\n: > '" + strings.ReplaceAll(recheckMarker, "'", "'\\''") + "'\n" +

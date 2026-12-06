@@ -175,6 +175,9 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return blocked(err)
 	}
 	if packageSelected {
+		if err := runner.VerifyRepositoryOrigin(ctx, *repository); err != nil {
+			return blocked(err)
+		}
 		policy := configuration.Policy{Runner: runner}
 		desired, err := policy.Export(ctx, absolute, *repository, *revision)
 		if err != nil {
@@ -194,6 +197,9 @@ func runConfigure(ctx context.Context, e Env, args []string, asJSON bool) int {
 		}
 		if fresh.Revision != desired.Revision || fresh.SourceDigest != desired.SourceDigest || fresh.PolicyVersion != desired.PolicyVersion {
 			return blocked(configuration.ErrStale)
+		}
+		if err := runner.VerifyRepositoryOrigin(ctx, *repository); err != nil {
+			return blocked(err)
 		}
 		if asJSON {
 			err = render.JSON(e.Stdout, "configure", preview, e.Now())

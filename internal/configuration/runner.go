@@ -83,6 +83,34 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 	default:
 		return RunResult{}, ErrProtocol
 	}
+	return r.run(ctx, r.program, args, input)
+}
+
+// VerifyRepositoryOrigin uses the installed policy's exact origin reader
+// with the same isolated environment as policy export.
+func (r *ExecRunner) VerifyRepositoryOrigin(ctx context.Context, repository string) error {
+	if r == nil {
+		return ErrUnavailable
+	}
+	reader := filepath.Join(filepath.Dir(r.program), "git-read.sh")
+	info, err := os.Lstat(reader)
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrUnavailable
+	}
+	result, err := r.run(ctx, reader, []string{r.root, "github-repository"}, nil)
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		return ErrUnavailable
+	}
+	if !bytes.Equal(result.Stdout, []byte(repository+"\n")) {
+		return ErrStale
+	}
+	return nil
+}
+
+func (r *ExecRunner) run(ctx context.Context, program string, args []string, input []byte) (RunResult, error) {
 	work, err := os.MkdirTemp("", "fleet-policy-")
 	if err != nil {
 		return RunResult{}, ErrUnavailable
@@ -92,7 +120,7 @@ func (r *ExecRunner) Run(ctx context.Context, args []string, input []byte) (RunR
 	if path == "" {
 		return RunResult{}, ErrUnavailable
 	}
-	argv := append([]string{r.program}, args...)
+	argv := append([]string{program}, args...)
 	cmd := exec.CommandContext(ctx, "/bin/sh", argv...)
 	cmd.Dir = work
 	cmd.Stdin = bytes.NewReader(input)
