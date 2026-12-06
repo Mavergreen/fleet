@@ -49,6 +49,9 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		!digest(d.PolicyVersion) || !digest(d.SourceDigest) {
 		return PackageGrantPreview{}, ErrProtocol
 	}
+	if _, cached := c.(*ghapi.Memo); cached {
+		return PackageGrantPreview{}, ErrProtocol
+	}
 	const name = "mavericks-vm-images"
 	var requirement *Requirement
 	for i := range d.Requirements {
@@ -96,20 +99,30 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		}
 		return report, nil
 	}
-	var actor packageAccount
-	if err := c.Get(ctx, "/user", &actor); err != nil {
+	var before, after struct {
+		Actor      packageAccount
+		Repository struct {
+			ID    int64          `json:"id"`
+			Name  string         `json:"full_name"`
+			Owner packageAccount `json:"owner"`
+		}
+		Package struct {
+			ID    int64          `json:"id"`
+			Name  string         `json:"name"`
+			Type  string         `json:"package_type"`
+			Owner packageAccount `json:"owner"`
+		}
+	}
+	actor, repo, resource := &before.Actor, &before.Repository, &before.Package
+	if err := c.Get(ctx, "/user", actor); err != nil {
 		return unread("actor", err)
 	}
 	if actor.ID <= 0 || actor.Type != "User" || !contributorLogin.MatchString(actor.Login) {
 		return PackageGrantPreview{}, ErrProtocol
 	}
 	report.Actor, report.ActorID = actor.Login, actor.ID
-	var repo struct {
-		ID    int64          `json:"id"`
-		Name  string         `json:"full_name"`
-		Owner packageAccount `json:"owner"`
-	}
-	if err := c.Get(ctx, "/repos/"+d.Repository, &repo); err != nil {
+	repoPath := "/repos/" + d.Repository
+	if err := c.Get(ctx, repoPath, repo); err != nil {
 		return unread("repository", err)
 	}
 	if repo.ID <= 0 || !strings.EqualFold(repo.Name, d.Repository) || repo.Owner.ID <= 0 ||
@@ -117,13 +130,8 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		return PackageGrantPreview{}, ErrProtocol
 	}
 	report.Repository, report.RepositoryID, report.OrganizationID = repo.Name, repo.ID, repo.Owner.ID
-	var resource struct {
-		ID    int64          `json:"id"`
-		Name  string         `json:"name"`
-		Type  string         `json:"package_type"`
-		Owner packageAccount `json:"owner"`
-	}
-	if err := c.Get(ctx, "/orgs/"+repo.Owner.Login+"/packages/container/"+name, &resource); err != nil {
+	packagePath := "/orgs/" + repo.Owner.Login + "/packages/container/" + name
+	if err := c.Get(ctx, packagePath, resource); err != nil {
 		return unread("package-metadata", err)
 	}
 	if resource.ID <= 0 || resource.Name != name || resource.Type != "container" ||
@@ -142,6 +150,25 @@ func PreviewDeclaredPackageAccess(ctx context.Context, c ghapi.Client, d Desired
 		browser.Binding{PolicyDigest: d.PolicyVersion, SourceRevision: d.Revision, SourceDigest: d.SourceDigest, DesiredDigest: desiredDigest})
 	if err != nil {
 		return PackageGrantPreview{}, err
+	}
+	if preview.Complete {
+		// The local observation is bound to these identities. A provider refusal
+		// or identity replacement during observation cannot certify the result.
+		for _, read := range []struct {
+			stage, path string
+			facts       any
+		}{
+			{"actor-recheck", "/user", &after.Actor},
+			{"repository-recheck", repoPath, &after.Repository},
+			{"package-metadata-recheck", packagePath, &after.Package},
+		} {
+			if err := c.Get(ctx, read.path, read.facts); err != nil {
+				return unread(read.stage, err)
+			}
+		}
+		if after != before {
+			return PackageGrantPreview{}, ErrStale
+		}
 	}
 	report.ResourceID = resource.ID
 	report.ObservationStage, report.ObservationStatus = "browser-settings", CannotRead

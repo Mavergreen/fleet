@@ -49,6 +49,7 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		}
 	}
 	var packageDenied atomic.Bool
+	recheckMarker := filepath.Join(base, "local observation complete")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("preview attempted a provider write: %s %s", r.Method, r.URL)
@@ -62,7 +63,8 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 		case "/repos/Mavergreen/widget":
 			fmt.Fprint(w, `{"id":42,"full_name":"Mavergreen/widget","owner":{"id":24,"login":"Mavergreen","type":"Organization"}}`)
 		case "/orgs/Mavergreen/packages/container/mavericks-vm-images":
-			if packageDenied.Load() {
+			_, markerErr := os.Stat(recheckMarker)
+			if packageDenied.Load() || markerErr == nil {
 				w.WriteHeader(http.StatusUnauthorized)
 				fmt.Fprint(w, `{"message":"Requires authentication"}`)
 				return
@@ -111,6 +113,24 @@ func TestExplicitPackagePreviewUsesNativeSourceAndReadOnlyBrowser(t *testing.T) 
 			t.Fatalf("missing %s: %s", value, out)
 		}
 	}
+	out.Reset()
+	observingWorker := "#!/bin/sh\n: > '" + strings.ReplaceAll(recheckMarker, "'", "'\\''") + "'\n" +
+		strings.TrimPrefix(line, "#!/bin/sh\n")
+	if err := os.WriteFile(worker, []byte(observingWorker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run(args, e); code != 2 {
+		t.Fatalf("blocked recheck exit %d: %s\n%s", code, out, errs)
+	}
+	for _, value := range []string{`"observation_stage": "package-metadata-recheck"`, `"provider_http_status": 401`, `"reason": "authentication-required"`, `"complete": false`, `"needs_change": false`, `"current_role": ""`} {
+		if !strings.Contains(out.String(), value) {
+			t.Fatalf("missing %s from blocked recheck: %s", value, out)
+		}
+	}
+	if err := os.Remove(recheckMarker); err != nil {
+		t.Fatalf("local observer was not invoked: %v", err)
+	}
+
 	out.Reset()
 	packageDenied.Store(true)
 	marker := filepath.Join(base, "unexpected-browser-launch")
