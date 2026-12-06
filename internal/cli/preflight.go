@@ -12,7 +12,7 @@ import (
 	"github.com/Mavergreen/fleet/internal/render"
 )
 
-const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME [--require-configured-check]] [--collaborator LOGIN [--authored-thread issue:N|pull:N]]"
+const preflightUsage = "preflight [--root DIR] --operation setup|push|release|review --repo OWNER/NAME [--create-prerequisite] [--ref refs/heads/main] [--bootstrap-revision SHA [--bootstrap-workflow PATH]] [--pull-request N --expected-head SHA --check-context NAME [--require-configured-check]] [--collaborator LOGIN [--authored-thread issue:N|pull:N]]"
 
 func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	flags := flag.NewFlagSet("preflight", flag.ContinueOnError)
@@ -20,6 +20,7 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	root := flags.String("root", ".", "source checkout")
 	operation := flags.String("operation", "", "proposed operation; no operation is executed")
 	repository := flags.String("repo", "", "exact GitHub repository")
+	createPrerequisite := flags.Bool("create-prerequisite", false, "read the exact repository name without creating it")
 	ref := flags.String("ref", "refs/heads/main", "target branch ref")
 	bootstrapRevision := flags.String("bootstrap-revision", "", "exact revision expected on a first branch")
 	bootstrapWorkflow := flags.String("bootstrap-workflow", "", "workflow path to verify on the first branch")
@@ -37,8 +38,13 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 		return usage()
 	}
 	bootstrap, producer, contributor, thread := false, false, false, false
+	createSelected, refSelected := false, false
 	flags.Visit(func(selected *flag.Flag) {
 		switch selected.Name {
+		case "create-prerequisite":
+			createSelected = true
+		case "ref":
+			refSelected = true
 		case "bootstrap-revision", "bootstrap-workflow":
 			bootstrap = true
 		case "pull-request", "expected-head", "check-context":
@@ -49,6 +55,9 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 			contributor = true
 		}
 	})
+	if createSelected && (!*createPrerequisite || *operation != "setup" || refSelected || bootstrap || producer || contributor || thread || *requireConfigured) {
+		return usage()
+	}
 	if bootstrap && (*operation != "setup" || *ref == "refs/heads/main" || *bootstrapRevision == "") {
 		return usage()
 	}
@@ -74,6 +83,23 @@ func runPreflight(ctx context.Context, e Env, args []string, asJSON bool) int {
 	absolute, err := filepath.Abs(*root)
 	if err != nil {
 		return blocked(err)
+	}
+	if createSelected {
+		client, _ := connectScoped(e, absolute)
+		observed, err := configuration.ObserveCreatePrerequisite(ctx, client, *repository)
+		if err != nil {
+			return blocked(err)
+		}
+		if asJSON {
+			err = render.JSON(e.Stdout, "preflight", observed, e.Now())
+		} else {
+			_, err = fmt.Fprintf(e.Stdout, "%s %s\n%s\ncreate prerequisite blocked\nexecution authority none\n",
+				observed.Repository, observed.Status, observed.Reason)
+		}
+		if err != nil {
+			return blocked(err)
+		}
+		return 2
 	}
 	if thread {
 		client, err := connectScoped(e, absolute)

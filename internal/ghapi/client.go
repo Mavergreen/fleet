@@ -184,9 +184,13 @@ func (c *client) scrubErr(err error) error {
 
 // do performs one logical request with retries, returning the body and headers.
 func (c *client) do(ctx context.Context, method, fullURL, display string, body []byte) ([]byte, http.Header, error) {
+	return c.doWithHTTP(ctx, c.hc, method, fullURL, display, body)
+}
+
+func (c *client) doWithHTTP(ctx context.Context, hc *http.Client, method, fullURL, display string, body []byte) ([]byte, http.Header, error) {
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		b, h, err, wait := c.once(ctx, method, fullURL, display, body, attempt)
+		b, h, err, wait := c.once(ctx, hc, method, fullURL, display, body, attempt)
 		if err == nil {
 			return b, h, nil
 		}
@@ -203,7 +207,7 @@ func (c *client) do(ctx context.Context, method, fullURL, display string, body [
 }
 
 // once makes one attempt; wait < 0 means the error is not retryable.
-func (c *client) once(ctx context.Context, method, fullURL, display string, body []byte, attempt int) ([]byte, http.Header, error, time.Duration) {
+func (c *client) once(ctx context.Context, hc *http.Client, method, fullURL, display string, body []byte, attempt int) ([]byte, http.Header, error, time.Duration) {
 	select {
 	case c.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -225,7 +229,7 @@ func (c *client) once(ctx context.Context, method, fullURL, display string, body
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.hc.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("github: %s %s: %s", method, display, c.scrub(errString(err))), -1
 	}
@@ -311,6 +315,22 @@ func (c *client) url(path string) string { return c.base + path }
 func (c *client) Get(ctx context.Context, path string, out any) error {
 	_, err := c.GetWithMetadata(ctx, path, out)
 	return err
+}
+
+// GetUnredirected reads exactly the requested provider endpoint using the
+// production client's transport and refusal classifications.
+func GetUnredirected(ctx context.Context, c Client, path string, out any) error {
+	provider, ok := c.(*client)
+	if !ok || provider == nil {
+		return errors.New("github: unredirected read unavailable")
+	}
+	hc := *provider.hc
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	body, _, err := provider.doWithHTTP(ctx, &hc, http.MethodGet, provider.url(path), path, nil)
+	if err != nil {
+		return err
+	}
+	return decode(body, out, path)
 }
 
 func decode(b []byte, out any, path string) error {
