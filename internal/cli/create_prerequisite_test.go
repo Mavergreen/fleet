@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +20,7 @@ import (
 
 func TestCreatePrerequisiteUsesExactReadOnlyProviderEvidence(t *testing.T) {
 	configureNoRealGH(t)
+	verifyNative := nativeCreatePrerequisiteReview(t)
 	tests := []struct {
 		name, status, stage, body string
 		httpStatus, actorStatus   int
@@ -142,6 +146,11 @@ func TestCreatePrerequisiteUsesExactReadOnlyProviderEvidence(t *testing.T) {
 			if !reflect.DeepEqual(gotPaths, wantPaths) {
 				t.Fatalf("wrong request sequence: %v want %v", gotPaths, wantPaths)
 			}
+			actorID := "-"
+			if tt.actorStatus == 200 {
+				actorID = "13"
+			}
+			verifyNative(t, out.Bytes(), tt.status, actorID)
 			out.Reset()
 			bad := append(args, "--ref", "refs/heads/main")
 			if code := Run(bad, e); code != 2 || out.Len() != 0 {
@@ -171,5 +180,62 @@ func TestCreatePrerequisiteWithoutCredentialStaysBlocked(t *testing.T) {
 	if code := Run(args, e); code != 2 || !strings.Contains(out.String(), "a provider credential is unavailable") ||
 		!strings.Contains(out.String(), "execution authority none") {
 		t.Fatalf("missing credential made the prerequisite usable, exit %d: %s\n%s", code, out, errs)
+	}
+}
+
+func nativeCreatePrerequisiteReview(t *testing.T) func(*testing.T, []byte, string, string) {
+	t.Helper()
+	scripts := os.Getenv("SHIPYARD_CREATE_PREREQUISITE_TEST")
+	if scripts == "" {
+		return func(*testing.T, []byte, string, string) {}
+	}
+	root := t.TempDir()
+	for _, relative := range []string{"setup-family-repo.sh", "repo-topics.sh", "policy/format.sh", "policy/rules/topics-create-plan.sh"} {
+		source, err := os.ReadFile(filepath.Join(scripts, relative))
+		if err != nil {
+			t.Fatal(err)
+		}
+		destination := filepath.Join(root, "scripts", relative)
+		if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination, source, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("prepare native proposed source: %s: %v", output, err)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Fixture",
+		"-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture setup source")
+	revision := git("rev-parse", "HEAD")
+	return func(t *testing.T, receipt []byte, namespace, actorID string) {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "Fleet receipt.json")
+		if err := os.WriteFile(file, receipt, 0600); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command("/bin/sh", filepath.Join(scripts, "policy", "remote.sh"), "create-eligibility",
+			"--source-root", root, "--source-revision", revision, "--maintainer", "maintainer",
+			"--maintainer-id", "55", "--provider-observation", file, "--", "widget", "Widget", "cli", "widget")
+		output, err := command.CombinedOutput()
+		failed, ok := err.(*exec.ExitError)
+		if !ok || failed.ExitCode() != 2 {
+			t.Fatalf("native proposal did not report a blocked prerequisite: %s: %v", output, err)
+		}
+		for _, row := range []string{"identity\texecution-authority\tnone", "identity\tsource-evidence\tmatched",
+			"identity\tapproval-evidence\tpending", "identity\tprovider-actor-id\t" + actorID,
+			"identity\tnamespace-evidence\t" + namespace} {
+			if !strings.Contains(string(output), row+"\n") {
+				t.Fatalf("native proposal lacks %q: %s", row, output)
+			}
+		}
 	}
 }
