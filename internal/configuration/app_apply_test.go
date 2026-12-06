@@ -105,7 +105,7 @@ func TestApplyAppGrantIsAdditiveScopedAndReadbackVerified(t *testing.T) {
 				case "/user":
 					fmt.Fprint(w, "{\"id\":7,\"login\":\"operator\"}")
 				case "/repos/" + testRepo:
-					fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false}")
+					fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false,\"owner\":{\"id\":9,\"login\":\"Mavergreen\",\"type\":\"Organization\"}}")
 				case "/orgs/Mavergreen/installations":
 					if mode == "readback denied" && writes > 0 {
 						w.WriteHeader(403)

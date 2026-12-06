@@ -65,7 +65,7 @@ jobs:
 		case "/user":
 			fmt.Fprint(w, "{\"id\":7,\"login\":\"operator\"}")
 		case "/repos/" + testRepo:
-			fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false,\"visibility\":\"public\",\"allow_auto_merge\":true,\"default_branch\":\"main\"}")
+			fmt.Fprint(w, "{\"id\":123,\"full_name\":\"Mavergreen/demo\",\"private\":false,\"visibility\":\"public\",\"allow_auto_merge\":true,\"default_branch\":\"main\",\"owner\":{\"id\":9,\"login\":\"Mavergreen\",\"type\":\"Organization\"}}")
 		case "/repos/" + testRepo + "/commits/main":
 			fmt.Fprintf(w, `{"sha":%q}`, revision)
 		case "/repos/" + testRepo + "/commits/" + revision + "/check-runs":

@@ -38,6 +38,9 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 		{"partial installation pages", "selected", "unknown", Transient, false},
 		{"partial selection pages", "selected", "unknown", Transient, false},
 		{"wrong organization", "selected", "unknown", CannotRead, false},
+		{"same name wrong organization ID all", "all", "oauth", CannotRead, false},
+		{"same name wrong organization ID selected", "selected", "unknown", CannotRead, false},
+		{"missing repository organization", "all", "oauth", CannotRead, false},
 		{"missing suspension fact", "selected", "unknown", CannotRead, false},
 		{"wrong repository identity", "selected", "unknown", CannotRead, false},
 	} {
@@ -52,7 +55,12 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 				}
 				switch r.URL.Path {
 				case "/repos/o/r":
-					fmt.Fprint(w, `{"id":17,"full_name":"o/r","private":false}`)
+					const owner = `,"owner":{"id":9,"login":"O","type":"Organization"}`
+					if tc.name == "missing repository organization" {
+						fmt.Fprint(w, `{"id":17,"full_name":"o/r","private":false}`)
+					} else {
+						fmt.Fprintf(w, `{"id":17,"full_name":"o/r","private":false%s}`, owner)
+					}
 				case "/orgs/o/installations":
 					if tc.name == "hidden installation endpoint" {
 						w.WriteHeader(404)
@@ -78,6 +86,10 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 						w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?per_page=100&page=2>; rel="next"`, r.Host, r.URL.Path))
 					}
 					owner := "o"
+					ownerID := 9
+					if strings.HasPrefix(tc.name, "same name wrong organization ID ") {
+						ownerID = 19
+					}
 					if tc.name == "wrong organization" {
 						owner = "another"
 					}
@@ -95,7 +107,7 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 					case "partial installation pages", "truncated installation inventory":
 						count = `"total_count":2,`
 					}
-					fmt.Fprintf(w, `{%s"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":%q,"type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, count, owner, tc.selection, suspended)
+					fmt.Fprintf(w, `{%s"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":%d,"login":%q,"type":"Organization"},"target_id":%d,"target_type":"Organization","repository_selection":%q,"permissions":{"contents":"write","metadata":"read"}%s,"access_tokens_url":"forbidden-credential-field"}]}`, count, ownerID, owner, ownerID, tc.selection, suspended)
 				case "/user/installations/23/repositories":
 					if tc.name == "hidden selection endpoint" {
 						w.WriteHeader(404)
@@ -148,8 +160,8 @@ func TestAppInstallationCapabilityObservation(t *testing.T) {
 			if writes != 0 {
 				t.Fatal("observation mutated installation")
 			}
-			if tc.kind == "oauth" && userReads != 0 {
-				t.Fatal("OAuth credential sent to App-user-token-only endpoint")
+			if (tc.kind == "oauth" || strings.HasPrefix(tc.name, "same name wrong organization ID ")) && userReads != 0 {
+				t.Fatal("read repository selection without compatible credential and matched organization")
 			}
 			if tc.status != Observed {
 				if got[0].Value != "" {
@@ -205,7 +217,7 @@ func TestAuditUsesActualCredentialKindToRouteAppSelection(t *testing.T) {
 				case "/user":
 					fmt.Fprint(w, `{"id":7,"login":"operator"}`)
 				case "/repos/" + testRepo:
-					fmt.Fprintf(w, `{"id":123,"full_name":%q}`, testRepo)
+					fmt.Fprintf(w, `{"id":123,"full_name":%q,"owner":{"id":9,"login":"Mavergreen","type":"Organization"}}`, testRepo)
 				case "/orgs/Mavergreen/installations":
 					fmt.Fprint(w, `{"total_count":1,"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":"Mavergreen","type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"suspended_at":null}]}`)
 				case "/user/installations/23/repositories":

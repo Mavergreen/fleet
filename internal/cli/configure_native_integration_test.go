@@ -73,7 +73,7 @@ func TestNativeConfigureBridge(t *testing.T) {
 		case "/user":
 			fmt.Fprint(w, `{"id":7,"login":"operator"}`)
 		case "/repos/Mavergreen/demo":
-			fmt.Fprintf(w, `{"id":123,"full_name":%q,"allow_auto_merge":true,"private":false,"visibility":"public"}`, repository)
+			fmt.Fprintf(w, `{"id":123,"full_name":%q,"allow_auto_merge":true,"private":false,"visibility":"public","owner":{"id":9,"login":"Mavergreen","type":"Organization"}}`, repository)
 		case "/orgs/Mavergreen/installations":
 			fmt.Fprint(w, `{"total_count":1,"installations":[{"id":23,"app_id":42,"app_slug":"mavergreen-pins-bot","account":{"id":9,"login":"Mavergreen","type":"Organization"},"target_id":9,"target_type":"Organization","repository_selection":"all","permissions":{"contents":"write","metadata":"read"},"suspended_at":null}]}`)
 		case "/orgs/Mavergreen/actions/secrets":

@@ -57,12 +57,18 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 		return nil, ErrProtocol
 	}
 	base := "/repos/" + d.Repository
+	owner, _, _ := strings.Cut(d.Repository, "/")
 	var repository struct {
 		ID             int64  `json:"id"`
 		FullName       string `json:"full_name"`
 		Visibility     string `json:"visibility"`
 		Private        *bool  `json:"private"`
 		AllowAutoMerge *bool  `json:"allow_auto_merge"`
+		Owner          struct {
+			ID    int64  `json:"id"`
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"owner"`
 	}
 	repoErr := c.Get(ctx, base, &repository)
 	secrets := secretReader{client: counted, repository: d.Repository}
@@ -144,8 +150,9 @@ func observe(ctx context.Context, c, counted ghapi.Client, d Desired, principal 
 		case "github-app-access":
 			if repoErr != nil {
 				o.Status = readStatus(repoErr)
-			} else if repository.ID > 0 && r.Subject == d.Repository && strings.EqualFold(repository.FullName, d.Repository) {
-				o.Status, o.Value, o.Locator = observeAppAccess(ctx, counted, d.Repository, repository.ID, r.Desired, principal.TokenKind)
+			} else if repository.ID > 0 && r.Subject == d.Repository && strings.EqualFold(repository.FullName, d.Repository) &&
+				repository.Owner.ID > 0 && repository.Owner.Type == "Organization" && strings.EqualFold(repository.Owner.Login, owner) {
+				o.Status, o.Value, o.Locator = observeAppAccess(ctx, counted, d.Repository, repository.ID, repository.Owner.ID, r.Desired, principal.TokenKind)
 			}
 		case "github-package-access":
 			// Package Actions access remains a separate UI-only capability.

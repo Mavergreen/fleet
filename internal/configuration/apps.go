@@ -45,7 +45,7 @@ type appAccessFacts struct {
 // This observes installation metadata, never mints a token or dispatches a probe.
 // Known incompatible token classes are kept out of the App-user-token-only
 // selection API. Unknown classes still require a complete provider response.
-func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id int64, slug, tokenKind string) (ObservationStatus, string, string) {
+func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id, organizationID int64, slug, tokenKind string) (ObservationStatus, string, string) {
 	owner := strings.SplitN(repository, "/", 2)[0]
 	location := "/orgs/" + owner + "/installations"
 	if !appSlug.MatchString(slug) {
@@ -65,7 +65,7 @@ func observeAppAccess(ctx context.Context, c ghapi.Client, repository string, id
 		if v.Slug != slug {
 			return nil
 		}
-		if found != nil || v.Account.ID <= 0 || !strings.EqualFold(v.Account.Login, owner) || v.Account.Type != "Organization" || v.TargetID != v.Account.ID || v.TargetType != "Organization" || (v.Selection != "all" && v.Selection != "selected") || v.Permissions == nil || len(v.SuspendedAt) == 0 {
+		if found != nil || v.Account.ID != organizationID || !strings.EqualFold(v.Account.Login, owner) || v.Account.Type != "Organization" || v.TargetID != v.Account.ID || v.TargetType != "Organization" || (v.Selection != "all" && v.Selection != "selected") || v.Permissions == nil || len(v.SuspendedAt) == 0 {
 			return ErrProtocol
 		}
 		for name, level := range v.Permissions {
