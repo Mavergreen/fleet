@@ -1,0 +1,1 @@
+mavergreen-fleet check now reads only the files git tracks, so a stray or ignored file in a repo no longer reads as a broken one.
