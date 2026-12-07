@@ -3,13 +3,14 @@
 Everything baked into what fleet ships, and how a change to it reaches a release.
 
 fleet is **its own upstream**: it is versioned `YYYYMMDD.N` and nothing external releases it. Its Go
-source has no module dependencies beyond the standard library.
+source has one module dependency, `gopkg.in/yaml.v3`, which `check` uses to read workflows.
 
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | golang-127 cross toolchain (builds the darwin binaries) | `components/golang/version` | ✅ `github-releases` on `Mavergreen/golang-127`, `-mavericks.N` versioning | releases: the pin is declared state |
 | upstream Go (builds the Linux binary and the darwin/arm64 slice) | `components/go-upstream/version` | ✅ `golang-version`, capped to the 1.27 line | releases: the pin is declared state |
 | clang22's `llvm-lipo`, `llvm-otool`, `llvm-nm`, `llvm-strings` (merge the darwin slices; read Mach-O for the compat guard and conformance). CI only: not in the binary, so not declared state | `components/clang22/version`, fetched by shipyard's `fetch_clang22.sh` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning | nothing releases: the tools change no shipped byte |
+| `gopkg.in/yaml.v3` (compiled into the binary) | `go.mod`, `go.sum` | ✅ `gomod`, via shipyard's preset (`gomodTidy`) | releases: the module is declared state |
 | MacOSX10.9 SDK, CMake modules, compat guard, packaging and signing scripts | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` moves without the pin changing, so nothing repackages by itself |
 
 No upstream release notes: fleet is its own upstream.

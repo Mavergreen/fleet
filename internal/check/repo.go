@@ -1,0 +1,167 @@
+// Package check judges a checked-out family repo against the conventions, offline.
+package check
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Workflow is one parsed file under .github/workflows.
+type Workflow struct {
+	Path string
+	Root *yaml.Node
+}
+
+// Repo is everything the rules read, loaded once.
+type Repo struct {
+	Root         string
+	Workflows    []Workflow
+	Ingredients  string
+	Renovate     []byte
+	RenovatePath string
+	Tracked      []string
+}
+
+var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}
+
+// Load reads every workflow (any .yml or .yaml name), INGREDIENTS.md, the Renovate config and the
+// tracked file list. A workflow that does not parse is a workflow-parses finding, not an error;
+// the error is for a DIR that cannot be read at all.
+func Load(dir string) (*Repo, []Finding, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fi, err := os.Stat(abs); err != nil {
+		return nil, nil, err
+	} else if !fi.IsDir() {
+		return nil, nil, fmt.Errorf("%s is not a directory", dir)
+	}
+	r := &Repo{Root: abs}
+	var findings []Finding
+	var paths []string
+	for _, pat := range []string{"*.yml", "*.yaml"} {
+		m, _ := filepath.Glob(filepath.Join(abs, ".github", "workflows", pat))
+		paths = append(paths, m...)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		rel := relTo(abs, p)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		var n yaml.Node
+		if err := yaml.Unmarshal(b, &n); err != nil {
+			findings = append(findings, Finding{Rule: "workflow-parses", Path: rel, Line: errLine(err),
+				Msg: "the workflow does not parse: " + err.Error() + "; GitHub would reject it too"})
+			continue
+		}
+		if f, ok := refused(&n); ok {
+			f.Path = rel
+			findings = append(findings, f)
+			continue
+		}
+		r.Workflows = append(r.Workflows, Workflow{Path: rel, Root: &n})
+	}
+	if b, err := os.ReadFile(filepath.Join(abs, "INGREDIENTS.md")); err == nil {
+		r.Ingredients = string(b)
+	}
+	for _, name := range renovateNames {
+		if b, err := os.ReadFile(filepath.Join(abs, name)); err == nil {
+			r.Renovate, r.RenovatePath = b, name
+			break
+		}
+	}
+	r.Tracked = tracked(abs)
+	return r, findings, nil
+}
+
+var lineNo = regexp.MustCompile(`line (\d+)`)
+
+func errLine(err error) int {
+	n := 0
+	if m := lineNo.FindStringSubmatch(err.Error()); m != nil {
+		fmt.Sscanf(m[1], "%d", &n)
+	}
+	if n == 0 {
+		n = 1
+	}
+	return n
+}
+
+var plainTags = map[string]bool{"": true, "!!str": true, "!!int": true, "!!bool": true, "!!null": true,
+	"!!float": true, "!!map": true, "!!seq": true}
+
+// refused finds what the readers fail closed on: anchors, aliases and custom tags.
+func refused(n *yaml.Node) (Finding, bool) {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return Finding{Rule: "workflow-parses", Line: n.Line,
+			Msg: "the workflow uses a YAML anchor or alias, which GitHub Actions rejects; write the value out"}, true
+	}
+	if !plainTags[n.Tag] {
+		return Finding{Rule: "workflow-parses", Line: n.Line,
+			Msg: "the workflow uses the YAML tag " + n.Tag + ", which GitHub Actions does not read; remove it"}, true
+	}
+	if n.Kind == yaml.MappingNode {
+		seen := map[string]bool{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if seen[k.Value] {
+				return Finding{Rule: "workflow-parses", Line: k.Line,
+					Msg: "the key " + k.Value + " appears twice in one mapping; GitHub Actions rejects the workflow"}, true
+			}
+			seen[k.Value] = true
+		}
+	}
+	for _, c := range n.Content {
+		if f, ok := refused(c); ok {
+			return f, true
+		}
+	}
+	return Finding{}, false
+}
+
+// tracked lists the repo's files: git's index when DIR is a checkout, else a walk.
+func tracked(root string) []string {
+	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
+	if out, err := cmd.Output(); err == nil {
+		var files []string
+		for _, f := range bytes.Split(out, []byte{0}) {
+			if len(f) > 0 {
+				files = append(files, string(f))
+			}
+		}
+		return files
+	}
+	var files []string
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			files = append(files, relTo(root, p))
+		}
+		return nil
+	})
+	return files
+}
+
+func relTo(root, p string) string {
+	if r, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(r, "..") {
+		return filepath.ToSlash(r)
+	}
+	return p
+}

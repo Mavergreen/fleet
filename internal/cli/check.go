@@ -1,0 +1,81 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"github.com/Mavergreen/fleet/internal/check"
+)
+
+const checkArgs = "check [--rule NAME]... [DIR]"
+
+func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
+	usage := func() int { fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, checkArgs); return 2 }
+	var only, dirs []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--rule" {
+			if i+1 == len(args) {
+				return usage()
+			}
+			i++
+			if !check.Known(args[i]) {
+				fmt.Fprintf(e.Stderr, "mavergreen-fleet check: no rule %q\n", args[i])
+				return 2
+			}
+			only = append(only, args[i])
+			continue
+		}
+		dirs = append(dirs, args[i])
+	}
+	if len(dirs) > 1 {
+		return usage()
+	}
+	dir := "."
+	if len(dirs) == 1 {
+		dir = dirs[0]
+	}
+	r, fs, err := check.Load(dir)
+	if err != nil {
+		fmt.Fprintf(e.Stderr, "mavergreen-fleet check: %v\n", err)
+		return 2
+	}
+	if len(only) > 0 && !contains(only, "workflow-parses") {
+		fs = nil
+	}
+	fs = append(fs, check.Run(r, only)...)
+	sort.SliceStable(fs, func(i, j int) bool {
+		if fs[i].Path != fs[j].Path {
+			return fs[i].Path < fs[j].Path
+		}
+		return fs[i].Line < fs[j].Line
+	})
+	if asJSON {
+		if fs == nil {
+			fs = []check.Finding{}
+		}
+		b, _ := json.Marshal(fs)
+		fmt.Fprintf(e.Stdout, "%s\n", b)
+	} else {
+		for _, f := range fs {
+			fmt.Fprintln(e.Stdout, f)
+		}
+	}
+	if len(fs) > 0 {
+		return 1
+	}
+	if !asJSON {
+		fmt.Fprintf(e.Stdout, "check: ok (%d workflows)\n", len(r.Workflows))
+	}
+	return 0
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}

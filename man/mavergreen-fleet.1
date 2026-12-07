@@ -25,6 +25,11 @@
 .Op Fl -dot | Fl -mermaid | Fl -json
 .Op Fl -from-dir Ar dir
 .Nm
+.Cm check
+.Op Fl -rule Ar name ...
+.Op Fl -json
+.Op Ar dir
+.Nm
 .Fl -version
 .Sh DESCRIPTION
 .Nm
@@ -73,6 +78,19 @@ A fleet-wide run that would leave fewer than 500 requests this hour stops and sa
 .It Cm graph
 The family's ingredient graph: its edges, diamonds and cycles, plus what it could not read.
 How long a change takes to flow along it is not shown yet.
+.It Cm check
+Judges the family repo checked out at
+.Ar dir
+(default the current directory) against the conventions, offline: no network, no GitHub API.
+Each finding prints as
+.Ql path:line: rule: message .
+.Fl -rule
+runs only the named rules.
+Exits 0 when clean, 1 with findings, 2 on a usage error or an unreadable
+.Ar dir .
+A workflow that does not parse, or uses a YAML anchor, alias, custom tag or repeated key, is a
+.Ql workflow-parses
+finding.
 .El
 .Sh OPTIONS
 .Bl -tag -width Ds
@@ -251,6 +269,11 @@ Repos it skipped and names it could not map
 .It Li timings
 Says propagation timings are not yet available.
 .El
+.Ss check
+A list of
+.Li {rule, path, line, msg} ;
+.Ql []
+when clean.
 .Sh ENVIRONMENT
 .Bl -tag -width SHIPYARD_SCRIPTS
 .It Ev GH_TOKEN
