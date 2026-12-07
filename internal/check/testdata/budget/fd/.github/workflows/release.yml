@@ -1,0 +1,171 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      local_release:
+        description: "Cut a -mavericks.(N+1) repackage of the current upstream"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.ver.outputs.full }}
+      publish: ${{ steps.ver.outputs.release }}
+      mode: ${{ steps.ver.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - id: ver
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          LOCAL_RELEASE: ${{ inputs.local_release }}
+        run: |
+          set -eu
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product fd --mode "$mode")"
+          minted=no; git rev-parse -q --verify "refs/tags/$full" >/dev/null && minted=yes
+          rel=no
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main)
+              if [ "$mode" = local ] || [ "$minted" = no ]; then rel=yes; fi ;;
+            workflow_dispatch:*)
+              if [ "$mode" = local ] || [ "$minted" = no ]; then rel=yes; fi ;;
+          esac
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product fd --version "$full" --sha "$GITHUB_SHA" \
+            --mode "$mode" --publishing "$rel"
+          { echo "full=$full"; echo "release=$rel"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          echo "version=$full publish=$rel mode=$mode"
+
+  build:
+    needs: version-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Build out of tree
+        run: echo "MAVERICKS_BUILD_ROOT=$RUNNER_TEMP/mm-build" >> "$GITHUB_ENV"
+      - name: The 10.9 cargo environment (pinned rust, clang22, SDK)
+        run: sh "$SHIPYARD_SCRIPTS/cargo-env.sh" components/rust >> "$GITHUB_ENV"
+      - name: Pin the version version-check resolved
+        run: printf '%s\n' "${{ needs.version-check.outputs.version }}" > VERSION
+      - name: Record the pre-build tree
+        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
+      - name: Build and gate fd
+        run: sh build/build.sh
+      - name: Package
+        run: sh build/package-pkg.sh
+      - name: Tests
+        run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
+      - name: Ingredient pins are well declared
+        run: sh "$SHIPYARD_SCRIPTS/check-ingredient-pins.sh"
+      - name: Release notes
+        run: |
+          set -eu
+          V="${{ needs.version-check.outputs.version }}"
+          sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$V" --version "$V" \
+            --product fd --min-os 10.9.5 --out dist/RELEASE_NOTES.md
+      - name: Record the declared state in the notes
+        run: |
+          set -eu
+          digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
+          sh "$SHIPYARD_SCRIPTS/release-state-record.sh" --notes-file dist/RELEASE_NOTES.md --digest "$digest"
+      - name: Sign the pkg and write its feed
+        if: needs.version-check.outputs.publish == 'yes'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          printenv SPARKLE_PRIVATE_KEY | grep -q . || { echo "::error::SPARKLE_PRIVATE_KEY is not visible to this repo"; exit 1; }
+          V="${{ needs.version-check.outputs.version }}"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$V"
+          sh "$SHIPYARD_SCRIPTS/sign_and_appcast.sh" --product fd --feed-dir dist \
+            --channel-title "fd for Mavericks" --version "$V" --pkg-url "$base/fd-$V.pkg" \
+            --notes-file dist/RELEASE_NOTES.md --pkg "dist/fd-$V.pkg" --min-os 10.9.5
+      - name: Unsigned stand-in feed (never published)
+        if: needs.version-check.outputs.publish != 'yes'
+        run: sh "$SHIPYARD_SCRIPTS/stand-in-feeds.sh" dist "${{ needs.version-check.outputs.version }}"
+      - name: Artifact conformance
+        run: |
+          set -eu
+          facts="$(sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" dist "${{ needs.version-check.outputs.version }}")"
+          printf '%s\n' "$facts" | sh "$SHIPYARD_SCRIPTS/check-artifact-conformance.sh"
+      - name: The feed is an upgrade
+        if: needs.version-check.outputs.publish == 'yes'
+        run: sh "$SHIPYARD_SCRIPTS/assert_appcast_upgradeable.sh" --appcast dist/fd.xml --version "${{ needs.version-check.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mavergreen-fd
+          path: |
+            dist/*.pkg
+            dist/build-info-*.txt
+            dist/RELEASE_NOTES.md
+            dist/*.xml
+      - name: The build must not have written into the source tree
+        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
+
+  vm-test:
+    needs: [version-check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: mavergreen-fd, path: dist }
+      - name: Checksums, as the release will carry them
+        run: cd dist && sha256sum fd-*.pkg > SHA256SUMS
+      - name: Install and use the pkg on Mac OS X 10.9
+        uses: Mavergreen/mavericks-vm@v1
+        env:
+          FD_FULL_VERSION: ${{ needs.version-check.outputs.version }}
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          envs: FD_FULL_VERSION
+          copyback: false
+          run: |
+            sw_vers
+            if [ -e /Library/Developer/CommandLineTools ]; then echo "this guest has the Command Line Tools"; else echo "this guest has no Command Line Tools"; fi
+            sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
+            MAVERICKS_RELEASE_BASE="file://$PWD/dist" sh build/check-release-on-10.9.sh "$FD_FULL_VERSION"
+
+  scan:
+    needs: [version-check, build]
+    if: always() && needs.version-check.outputs.publish == 'yes'
+    permissions: { actions: read, contents: read }
+    uses: Mavergreen/shipyard/.github/workflows/scan-for-key.yml@v1
+    with: { artifact: mavergreen-fd }
+    secrets: { SPARKLE_PRIVATE_KEY: "${{ secrets.SPARKLE_PRIVATE_KEY }}" }
+
+  publish:
+    needs: [version-check, build, vm-test, scan]
+    if: needs.version-check.outputs.publish == 'yes'
+    permissions: { contents: write }
+    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
+    with:
+      version: "${{ needs.version-check.outputs.version }}"
+      product: fd
+      release-mode: "${{ needs.version-check.outputs.mode }}"
+      artifact: mavergreen-fd

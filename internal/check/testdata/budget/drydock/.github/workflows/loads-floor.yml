@@ -1,0 +1,70 @@
+name: loads-floor
+
+on:
+  workflow_dispatch:
+    inputs:
+      drydock:
+        description: The drydock release whose drydock-macho-rewrite reads the images
+        required: true
+        default: v0.11.0
+
+permissions:
+  contents: read
+  packages: write   # mavericks-vm's shared image cache
+
+concurrency:
+  group: loads-floor
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install mavericks-shipyard
+        uses: Mavergreen/shipyard/.github/actions/install@v1
+
+      - name: Stage shipyard's scripts and the drydock pkg
+        env:
+          TAG: ${{ inputs.drydock }}
+        run: |
+          set -eu
+          cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" drydock "$TAG" "drydock-${TAG#v}.pkg" deps
+          mkdir -p out
+
+      - name: On Mac OS X 10.9.5, install drydock and capture the floor table
+        uses: Mavergreen/mavericks-vm@v1
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          cpu: '4'
+          mem: '8192'
+          run: |
+            sw_vers
+            sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
+            sudo installer -pkg deps/drydock-*.pkg -target /
+            export SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts"
+            rc=0
+            S=/System/Library/Frameworks/Security.framework/Versions/A/Security
+            sh scripts/loads-floor.sh capture --output out/floor.tsv \
+              --tool /usr/local/mavergreen/drydock/bin/drydock-macho-rewrite \
+              --override "$S=$S.original" \
+              --override-reason "mavericks-vm's Aqua Transport replaced this file; Apple's original is preserved beside it as .original" \
+              --exclude /System/Library/PrivateFrameworks/NetworkMenusCommon.framework/NetworkMenusCommon \
+              --exclude-reason "fails codesign on the mavericks-vm guest and on the maintainer's 10.9.5 host alike: invalid Info.plist (plist or signature have been modified)" \
+              2> out/capture.err || rc=$?
+            cat out/capture.err
+            echo "capture exited $rc"
+            [ "$rc" -eq 0 ] || exit "$rc"
+            sh scripts/loads-floor.sh verify --tool /usr/local/mavergreen/drydock/bin/drydock-macho-rewrite out/floor.tsv
+            grep -c '^image	' out/floor.tsv
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: loads-floor
+          path: out

@@ -1,0 +1,84 @@
+name: pins-bot
+
+
+on:
+  push:
+    branches: ['renovate/**']
+
+permissions: {}
+
+concurrency:
+  group: pins-bot-${{ github.ref }}${{ github.actor == 'mavergreen-pins-bot[bot]' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  pins:
+    if: github.actor != 'mavergreen-pins-bot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      linux_pin: ${{ steps.linux.outputs.linux_pin }}
+      jansson_pin: ${{ steps.jansson.outputs.jansson_pin }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install mavericks-shipyard
+        uses: Mavergreen/shipyard/.github/actions/install@v1
+
+      - name: The Linux clang22 digest, if components/objc-receipt-clang/version moved and it is stale
+        id: linux
+        run: |
+          set -eu
+          linux_pin="$(sh scripts/pin-linux-clang.sh fill origin/main)"
+          echo "linux_pin=$linux_pin" >> "$GITHUB_OUTPUT"
+
+      - name: The Jansson tarball digest, if components/jansson/version moved and it is stale
+        id: jansson
+        run: |
+          set -eu
+          jansson_pin="$(sh scripts/pin-jansson.sh fill origin/main)"
+          echo "jansson_pin=$jansson_pin" >> "$GITHUB_OUTPUT"
+
+  push:
+    needs: pins
+    if: needs.pins.outputs.linux_pin != '' || needs.pins.outputs.jansson_pin != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: A pins-bot App token, contents write on this repository alone
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.PINS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PINS_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Install mavericks-shipyard
+        uses: Mavergreen/shipyard/.github/actions/install@v1
+
+      - name: Commit the digests to the branch, as the App, which starts release.yml on its new head
+        env:
+          LINUX_PIN: ${{ needs.pins.outputs.linux_pin }}
+          JANSSON_PIN: ${{ needs.pins.outputs.jansson_pin }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -eu
+          [ -z "$LINUX_PIN" ] || sh scripts/pin-linux-clang.sh apply $LINUX_PIN
+          [ -z "$JANSSON_PIN" ] || sh scripts/pin-jansson.sh apply "$JANSSON_PIN"
+          if git diff --quiet -- components/objc-receipt-clang/linux-sha256 components/jansson/version; then
+            echo "components/objc-receipt-clang/linux-sha256 and components/jansson/version already hold them"; exit 0
+          fi
+          git -c user.name='mavergreen-pins-bot[bot]' -c user.email='342268518+mavergreen-pins-bot[bot]@users.noreply.github.com' \
+            commit -q -m "chore(pins): the verified digests for objc-receipt-clang and Jansson" \
+            -m 'Written by .github/workflows/pins-bot.yml: its pins job verified the clang22 archive against the release'"'"'s SHA256SUMS, and the Jansson tarball against its commit'"'"'s tree.' \
+            components/objc-receipt-clang/linux-sha256 components/jansson/version
+          git push origin "HEAD:refs/heads/$BRANCH"

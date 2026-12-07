@@ -1,0 +1,104 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>Mavergreen/shipyard"
+  ],
+  "gitIgnoredAuthors": [
+    "342268518+mavergreen-pins-bot[bot]@users.noreply.github.com"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^components/objc-(reference|receipt)-clang/version$/"
+      ],
+      "matchStrings": [
+        "(?<currentValue>[^\\s]+)"
+      ],
+      "depNameTemplate": "Mavergreen/clang-22",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v?(?<version>.+)$",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Longboat, CI only: on-target installs it in the 10.9 guest, whose clang22 pkg needs its sdk109. Nothing of it ships, so a bump re-runs CI and releases nothing.",
+      "managerFilePatterns": [
+        "/^components/longboat/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/longboat",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d{8})\\.(?<minor>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Mavergreen's make, CI only: on-target installs it in the 10.9 guest, which has no Command Line Tools and so no working make. Nothing of it ships, so a bump re-runs CI and releases nothing.",
+      "managerFilePatterns": [
+        "/^components/make/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/make",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Mavergreen's mandoc, CI only: the Linux job, modern-smoke and the 10.9 guest install it for manpage_lint_test, the family's one pinned man-page linter. Nothing of it ships, so a bump re-runs CI and releases nothing.",
+      "managerFilePatterns": [
+        "/^components/mandoc/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/mandoc",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Jansson, fetched at configure time as GitHub's tarball of the pinned commit and compiled into drydock-objc.",
+      "managerFilePatterns": [
+        "/^components/jansson/version$/"
+      ],
+      "matchStrings": [
+        "REPO=(?<packageName>\\S+?)\\.git\\s+REF=(?<currentValue>\\S+)\\s+DIGEST=(?<currentDigest>[0-9a-f]{40})"
+      ],
+      "datasourceTemplate": "git-refs"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Renovate moves components/objc-receipt-clang/version and components/objc-reference-clang/version but cannot write the Linux archive's digest; .github/workflows/pins-bot.yml writes components/objc-receipt-clang/linux-sha256 on the bump's branch, verified against the new release's SHA256SUMS. components/objc-reference-clang has no linux-sha256, by design, and needs none.",
+      "matchDepNames": [
+        "Mavergreen/clang-22"
+      ],
+      "prBodyNotes": [
+        "The pins bot commits the new release's Linux archive digest to components/objc-receipt-clang/linux-sha256 on this branch; the build runs again on that commit. An objc-receipt-clang bump must also pass tests/objc/objc-source-inventory-host-test.sh on Linux and a Mac."
+      ]
+    },
+    {
+      "description": "A move of components/objc-reference-clang/version changes reference/objc/manifest.json, which only scripts/objc-reference-set.sh on a Mac regenerates, and push CI runs on Linux; so a human merges it. Revisit when Linux CI regenerates the reference set.",
+      "matchFileNames": [
+        "components/objc-reference-clang/version"
+      ],
+      "automerge": false,
+      "prBodyNotes": [
+        "Before merging, regenerate the reference set on a Mac (scripts/objc-reference-set.sh) and commit reference/objc/manifest.json with the new clang_package."
+      ]
+    },
+    {
+      "description": "Renovate moves REF and DIGEST in components/jansson/version but cannot write SHA256, the digest of GitHub's tarball of that commit; .github/workflows/pins-bot.yml writes SHA256 on the bump's branch, after checking that the tarball holds exactly the commit's tree.",
+      "matchPackageNames": [
+        "https://github.com/akheron/jansson"
+      ],
+      "prBodyNotes": [
+        "The pins bot commits the new tarball's SHA256 to components/jansson/version on this branch; the build runs again on that commit."
+      ]
+    }
+  ]
+}

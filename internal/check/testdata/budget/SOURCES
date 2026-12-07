@@ -1,0 +1,3 @@
+# The budget fixtures copy each repo's .github/workflows, INGREDIENTS.md and Renovate config at this commit, with every comment line dropped so the family's comment check does not read them as fleet's.
+fd 8f018bac1291409b8a000b05d7e6ce6c1068d056
+drydock fff0635f291254899802d0f7c743542f8d4af187
