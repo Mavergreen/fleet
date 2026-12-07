@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -37,7 +38,8 @@ type Repo struct {
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}
 
-// Load reads every workflow (any .yml or .yaml name), INGREDIENTS.md, the Renovate config and the
+// Load reads every workflow (any .yml or .yaml name directly under .github/workflows; in a git tree,
+// only the tracked ones), INGREDIENTS.md, the Renovate config and the
 // tracked file list. A workflow that does not parse is a workflow-parses finding, not an error;
 // the error is for a DIR that cannot be read at all.
 func Load(dir string) (*Repo, []Finding, error) {
@@ -52,10 +54,20 @@ func Load(dir string) (*Repo, []Finding, error) {
 	}
 	r := &Repo{Root: abs}
 	var findings []Finding
+	files, inGit := tracked(abs)
+	r.Tracked = files
 	var paths []string
-	for _, pat := range []string{"*.yml", "*.yaml"} {
-		m, _ := filepath.Glob(filepath.Join(abs, ".github", "workflows", pat))
-		paths = append(paths, m...)
+	if inGit {
+		for _, f := range files {
+			if isWorkflowName(f) {
+				paths = append(paths, filepath.Join(abs, filepath.FromSlash(f)))
+			}
+		}
+	} else {
+		for _, pat := range []string{"*.yml", "*.yaml"} {
+			m, _ := filepath.Glob(filepath.Join(abs, ".github", "workflows", pat))
+			paths = append(paths, m...)
+		}
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
@@ -86,7 +98,6 @@ func Load(dir string) (*Repo, []Finding, error) {
 			break
 		}
 	}
-	r.Tracked = tracked(abs)
 	r.Name = repoName(abs)
 	return r, findings, nil
 }
@@ -136,8 +147,13 @@ func refused(n *yaml.Node) (Finding, bool) {
 	return Finding{}, false
 }
 
-// tracked lists the repo's files: git's index when DIR is a checkout, else a walk.
-func tracked(root string) []string {
+func isWorkflowName(f string) bool {
+	dir, base := path.Split(f)
+	return dir == ".github/workflows/" && (path.Ext(base) == ".yml" || path.Ext(base) == ".yaml")
+}
+
+// tracked lists the repo's files, and whether DIR is in a git tree: git's index there, else a walk.
+func tracked(root string) ([]string, bool) {
 	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
 	if out, err := cmd.Output(); err == nil {
 		var files []string
@@ -146,7 +162,7 @@ func tracked(root string) []string {
 				files = append(files, string(f))
 			}
 		}
-		return files
+		return files, true
 	}
 	var files []string
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -161,7 +177,7 @@ func tracked(root string) []string {
 		}
 		return nil
 	})
-	return files
+	return files, false
 }
 
 func relTo(root, p string) string {

@@ -2,6 +2,7 @@ package check
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,5 +137,38 @@ func TestWorkflowParsesCheck8Cases(t *testing.T) {
 		if name == "duplicate with: in a step" && !strings.Contains(fs[0].Msg, "twice") {
 			t.Errorf("a repeated key must be named as one: %v", fs)
 		}
+	}
+}
+
+// Inside a git tree only tracked workflows load: an AppleDouble ._ sidecar and an ignored file never
+// reach the rules. Outside one, the .yml/.yaml glob still applies.
+func TestLoadReadsOnlyTrackedWorkflows(t *testing.T) {
+	dir := tree(t, map[string]string{
+		".github/workflows/ci.yml":       okWorkflow,
+		".github/workflows/release.yaml": okWorkflow,
+		".github/workflows/._ci.yml":     "\x00\x05\x16\x07 not yaml: [",
+		".github/workflows/scratch.yml":  "not: [yaml",
+		".github/workflows/notes.txt":    "",
+		".gitignore":                     ".github/workflows/scratch.yml\n",
+	})
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", ".gitignore", ".github/workflows/ci.yml", ".github/workflows/release.yaml", ".github/workflows/notes.txt")
+	git("commit", "-qm", "init")
+	r, fs, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, w := range r.Workflows {
+		got = append(got, w.Path)
+	}
+	if len(fs) != 0 || strings.Join(got, ",") != ".github/workflows/ci.yml,.github/workflows/release.yaml" {
+		t.Errorf("want only the tracked ci.yml and release.yaml, no findings; got %v, %v", got, fs)
 	}
 }
