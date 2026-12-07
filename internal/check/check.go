@@ -36,6 +36,8 @@ func Rules() []Rule {
 		{"ingredients-sections", ingredientsSections},
 		{"macos-job-gated", macosJobGated},
 		{"renovate-automerge-declared", renovateAutomergeDeclared},
+		{"no-tag-trigger", noTagTrigger},
+		{"release-concurrency", releaseConcurrency},
 	}
 }
 

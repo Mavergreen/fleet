@@ -296,3 +296,62 @@ func renovateAutomergeDeclared(r *Repo) []Finding {
 	return []Finding{{Rule: "renovate-automerge-declared", Path: r.RenovatePath,
 		Msg: "\"automerge\": false turns automerge off for the whole repo; declare - renovate-automerge-off: <reason> in INGREDIENTS.md's Conformance deviations, or drop it"}}
 }
+
+// noTagTrigger: no workflow runs on a pushed tag, since a release's version is derived, never
+// hand-chosen (shipyard's check 40d).
+func noTagTrigger(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		push := get(get(w.Root, "on"), "push")
+		for _, k := range []string{"tags", "tags-ignore"} {
+			keys, _ := pairs(push)
+			for _, key := range keys {
+				if key.Value == k {
+					out = append(out, Finding{Rule: "no-tag-trigger", Path: w.Path, Line: key.Line,
+						Msg: "the workflow triggers on a pushed tag, a hand-chosen version; remove " + k + ": (a release is a push to main or a workflow_dispatch)"})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// releaseConcurrency: release.yml, and any workflow that publishes, declares concurrency whose group
+// is keyed per run (a queued publish is otherwise evicted by the next arrival, silently) and whose
+// cancel-in-progress names only pull_request (shipyard's checks 1 and 1b).
+func releaseConcurrency(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		base := path.Base(w.Path)
+		if base != "release.yml" && base != "release.yaml" && !publishes(w) {
+			continue
+		}
+		bad := func(line int, msg string) {
+			out = append(out, Finding{Rule: "release-concurrency", Path: w.Path, Line: line, Msg: msg})
+		}
+		var root *yaml.Node
+		if len(w.Root.Content) > 0 {
+			root = w.Root.Content[0]
+		}
+		conc := get(w.Root, "concurrency")
+		if conc == nil {
+			line := 1
+			if root != nil {
+				line = root.Line
+			}
+			bad(line, "the workflow declares no concurrency:, so two publishes can race one tag; add group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }} and cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
+			continue
+		}
+		group := text(get(conc, "group"))
+		if conc.Kind == yaml.ScalarNode {
+			group = conc.Value
+		}
+		if !strings.Contains(group, "github.run_id") {
+			bad(conc.Line, "the concurrency group is shared between runs that can publish: a queued one is evicted by the next arrival and its release never happens; key it per run with github.run_id")
+		}
+		if c := get(conc, "cancel-in-progress"); c == nil || !strings.Contains(text(c), "pull_request") {
+			bad(conc.Line, "cancel-in-progress can cancel a run that publishes; set it to ${{ github.event_name == 'pull_request' }}, the only event that may supersede")
+		}
+	}
+	return out
+}

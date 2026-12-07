@@ -210,3 +210,66 @@ func TestRenovateAutomergeDeclared(t *testing.T) {
 		t.Errorf("no config: got %q", got)
 	}
 }
+
+// Ported from shipyard's check 40d cases (tests/check-family-conventions-9-test.sh).
+func TestNoTagTrigger(t *testing.T) {
+	wf := func(on string) *Repo {
+		return repo(t, map[string]string{".github/workflows/ci.yml": "name: ci\non:\n" + on + "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"})
+	}
+	for name, on := range map[string]string{
+		"tags":        "  push:\n    tags: ['*']\n",
+		"tags-ignore": "  push:\n    tags-ignore: ['v*']\n",
+	} {
+		fs := noTagTrigger(wf(on))
+		if rules(fs) != "no-tag-trigger" || fs[0].Path != ".github/workflows/ci.yml" || !strings.Contains(fs[0].Msg, "pushed tag") {
+			t.Errorf("%s: got %v", name, fs)
+		}
+	}
+	for name, on := range map[string]string{
+		"branches":      "  push:\n    branches: [main]\n  workflow_dispatch:\n",
+		"bare push":     "  push:\n",
+		"list of names": "  [push, pull_request]\n",
+	} {
+		if got := rules(noTagTrigger(wf(on))); got != "" {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+// Ported from shipyard's checks 1 and 1b cases (tests/check-family-conventions-1-test.sh).
+func TestReleaseConcurrency(t *testing.T) {
+	const shipped = "concurrency:\n  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+	rel := func(conc string) *Repo {
+		return repo(t, map[string]string{".github/workflows/release.yml": "name: release\non:\n  push:\n    branches: [main]\n" + conc + "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"})
+	}
+	if got := rules(releaseConcurrency(rel(shipped))); got != "" {
+		t.Errorf("the shipped block: got %q", got)
+	}
+	folded := "concurrency:\n  group: >-\n    release-${{ github.event_name == 'pull_request'\n                && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+	if got := rules(releaseConcurrency(rel(folded))); got != "" {
+		t.Errorf("the shipped block folded across lines: got %q", got)
+	}
+	for name, c := range map[string]struct{ conc, says string }{
+		"missing":                   {"", "concurrency"},
+		"single group":              {"concurrency:\n  group: release-${{ github.ref }}\n  cancel-in-progress: false\n", "queued"},
+		"old shared dispatch group": {"concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'local_release' || github.ref }}\n  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}\n", "run_id"},
+		"cancels a publish":         {"concurrency:\n  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n  cancel-in-progress: true\n", "pull_request"},
+	} {
+		fs := releaseConcurrency(rel(c.conc))
+		if len(fs) == 0 || fs[0].Rule != "release-concurrency" {
+			t.Errorf("%s: got %v", name, fs)
+			continue
+		}
+		all := ""
+		for _, f := range fs {
+			all += f.Msg
+		}
+		if !strings.Contains(all, c.says) {
+			t.Errorf("%s: the finding must say %q: %v", name, c.says, fs)
+		}
+	}
+	other := repo(t, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: x\n"})
+	if got := rules(releaseConcurrency(other)); got != "" {
+		t.Errorf("a workflow that neither is release.yml nor publishes: got %q", got)
+	}
+}
