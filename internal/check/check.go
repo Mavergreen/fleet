@@ -40,6 +40,8 @@ func Rules() []Rule {
 		{"release-concurrency", releaseConcurrency},
 		{"macos-runner-declared", macosRunnerDeclared},
 		{"macos-needs-linux-first", macosNeedsLinuxFirst},
+		{"version-derived", versionDerived},
+		{"version-check-job", versionCheckJob},
 	}
 }
 
