@@ -1,0 +1,1 @@
+New command mavergreen-fleet check judges a checked-out family repo against six conventions offline, with no network, printing each finding with its file and line.
