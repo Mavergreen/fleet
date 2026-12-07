@@ -53,6 +53,7 @@ func commands() []Command {
 		{Name: "remediate", Usage: remediateUsage, Summary: "retry failures known to be transient", Run: runRemediate},
 		{Name: "timing", Usage: timingArgs, Summary: "where Actions time goes", Run: runTiming},
 		{Name: "graph", Usage: graphArgs, Summary: "which repos build on which", Run: runGraph},
+		{Name: "check", Usage: checkArgs, Summary: "judge a checked-out repo against the conventions, offline", Run: runCheck},
 	}
 }
 
