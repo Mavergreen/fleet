@@ -29,7 +29,14 @@ type Rule struct {
 
 // Rules is every rule, in report order.
 func Rules() []Rule {
-	return []Rule{}
+	return []Rule{
+		{"release-workflow-found", releaseWorkflowFound},
+		{"uses-pinned", usesPinned},
+		{"only-shared-publisher", onlySharedPublisher},
+		{"ingredients-sections", ingredientsSections},
+		{"macos-job-gated", macosJobGated},
+		{"renovate-automerge-declared", renovateAutomergeDeclared},
+	}
 }
 
 // Known reports whether name is a rule, or workflow-parses (reported by Load).

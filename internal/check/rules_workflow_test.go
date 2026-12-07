@@ -1,0 +1,212 @@
+package check
+
+import (
+	"strings"
+	"testing"
+)
+
+func repo(t *testing.T, files map[string]string) *Repo {
+	t.Helper()
+	r, fs, err := Load(tree(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) > 0 {
+		t.Fatalf("fixture does not load: %v", fs)
+	}
+	return r
+}
+
+func rules(fs []Finding) string {
+	var s []string
+	for _, f := range fs {
+		s = append(s, f.Rule)
+	}
+	return strings.Join(s, ",")
+}
+
+const versioned = "# Ingredients\n\n## Versioning\n\n- date\n"
+
+const gated = `on:
+  push: {branches: [main]}
+  workflow_dispatch:
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    outputs: {publish: "${{ steps.v.outputs.publish }}"}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: echo publish=yes >> "$GITHUB_OUTPUT"
+  modern-smoke:
+    needs: [version-check]
+    if: needs.version-check.outputs.publish == 'yes'
+    runs-on: macos-26
+    steps:
+      - run: true
+  publish:
+    needs: [version-check, modern-smoke]
+    if: needs.version-check.outputs.publish == 'yes'
+    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
+`
+
+func TestReleaseWorkflowFound(t *testing.T) {
+	ok := repo(t, map[string]string{"INGREDIENTS.md": versioned, ".github/workflows/ship.yaml": gated})
+	if got := rules(releaseWorkflowFound(ok)); got != "" {
+		t.Errorf("a .yaml publisher under another name: got %q, want none", got)
+	}
+	bad := repo(t, map[string]string{"INGREDIENTS.md": versioned, ".github/workflows/release.yml.off": gated})
+	if got := rules(releaseWorkflowFound(bad)); got != "release-workflow-found" {
+		t.Errorf("a renamed-away publisher: got %q", got)
+	}
+	unversioned := repo(t, map[string]string{"INGREDIENTS.md": "# Ingredients\n"})
+	if got := rules(releaseWorkflowFound(unversioned)); got != "" {
+		t.Errorf("no version scheme, no release: got %q", got)
+	}
+}
+
+func TestUsesPinned(t *testing.T) {
+	ok := repo(t, map[string]string{".github/workflows/ci.yml": `jobs:
+  a:
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567
+      - uses: ./.github/actions/local
+      - uses: docker://alpine:3
+`})
+	if got := rules(usesPinned(ok)); got != "" {
+		t.Errorf("pinned: got %q", got)
+	}
+	bad := repo(t, map[string]string{".github/workflows/ci.yml": `jobs:
+  a:
+    uses: Mavergreen/shipyard/.github/workflows/x.yml@main
+  b:
+    steps:
+      - uses: actions/checkout
+`})
+	if got := rules(usesPinned(bad)); got != "uses-pinned,uses-pinned" {
+		t.Errorf("a branch and a bare action: got %q", got)
+	}
+}
+
+func TestOnlySharedPublisher(t *testing.T) {
+	ok := repo(t, map[string]string{".github/workflows/release.yml": gated + `  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view "$TAG"
+      - run: gh release download "$TAG"
+`})
+	if got := rules(onlySharedPublisher(ok)); got != "" {
+		t.Errorf("reading releases is fine: got %q", got)
+	}
+	for name, step := range map[string]string{
+		"gh create":  `      - run: gh release create "$TAG" dist/*`,
+		"gh upload":  "      - run: |\n          set -e\n          gh release upload v1 x.pkg --clobber",
+		"gh edit":    `      - run: gh   release edit v1 --draft=false`,
+		"softprops":  `      - uses: softprops/action-gh-release@v2`,
+		"ncipollo":   `      - uses: ncipollo/release-action@v1`,
+		"curl api":   "      - run: |\n          " + `curl -X POST -H "Authorization: token $T" https://api.github.com/repos/Mavergreen/x/releases -d @body.json`,
+		"curl asset": `      - run: curl --data-binary @x.pkg "https://uploads.github.com/repos/Mavergreen/x/releases/1/assets?name=x.pkg"`,
+	} {
+		bad := repo(t, map[string]string{".github/workflows/release.yml": "jobs:\n  own:\n    runs-on: ubuntu-latest\n    steps:\n" + step + "\n"})
+		if got := rules(onlySharedPublisher(bad)); got != "only-shared-publisher" {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+	own := "jobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create \"$TAG\"\n"
+	shipyard := repo(t, map[string]string{
+		".github/workflows/publish-release.yml":                            own,
+		"claude-plugins/mavergreen/skills/mavergreen-conventions/SKILL.md": "",
+	})
+	if got := rules(onlySharedPublisher(shipyard)); got != "" {
+		t.Errorf("shipyard's own publisher: got %q", got)
+	}
+	impostor := repo(t, map[string]string{".github/workflows/publish-release.yml": own})
+	if got := rules(onlySharedPublisher(impostor)); got != "only-shared-publisher" {
+		t.Errorf("a product's own publish-release.yml: got %q", got)
+	}
+}
+
+func TestIngredientsSections(t *testing.T) {
+	full := "# Ingredients\n\n## Declared state\n\nx\n\n## Versioning\n\ny\n\n## Trust\n\nz\n"
+	if got := rules(ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": full}))); got != "" {
+		t.Errorf("all three: got %q", got)
+	}
+	auto := ".github/workflows/release.yml"
+	usesNeeded := "jobs:\n  v:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh .shipyard/scripts/release-needed.sh\n"
+	noState := "# Ingredients\n\n## Versioning\n\ny\n\n## Trust\n\nz\n"
+	if got := rules(ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": noState}))); got != "" {
+		t.Errorf("no release-needed.sh, so no declared state needed: got %q", got)
+	}
+	if got := rules(ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": noState, auto: usesNeeded}))); got != "ingredients-sections" {
+		t.Errorf("release-needed.sh reads a declared state that is missing: got %q", got)
+	}
+	if got := rules(ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": noState, auto: usesNeeded, shipyardMarker: ""}))); got != "" {
+		t.Errorf("shipyard declares no state of its own: got %q", got)
+	}
+	if got := rules(ingredientsSections(repo(t, map[string]string{}))); got != "" {
+		t.Errorf("no INGREDIENTS.md is another check's: got %q", got)
+	}
+	short := "# Ingredients\n\n## Versioning\n\ny\n\nmentions ## Trust inline\n### Declared state\n"
+	fs := ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": short, auto: usesNeeded}))
+	if rules(fs) != "ingredients-sections,ingredients-sections" {
+		t.Fatalf("missing two: got %v", fs)
+	}
+	if !strings.Contains(fs[0].Msg+fs[1].Msg, "## Declared state") || !strings.Contains(fs[0].Msg+fs[1].Msg, "## Trust") {
+		t.Errorf("findings must name the missing headings: %v", fs)
+	}
+}
+
+func TestMacosJobGated(t *testing.T) {
+	if got := rules(macosJobGated(repo(t, map[string]string{".github/workflows/release.yml": gated}))); got != "" {
+		t.Errorf("gated: got %q", got)
+	}
+	forkGuard := strings.Replace(gated, "    if: needs.version-check.outputs.publish == 'yes'\n    runs-on: macos-26",
+		"    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository\n    runs-on: macos-26", 1)
+	bad := repo(t, map[string]string{".github/workflows/release.yml": forkGuard})
+	fs := macosJobGated(bad)
+	if rules(fs) != "macos-job-gated" || !strings.Contains(fs[0].Msg, "modern-smoke") {
+		t.Fatalf("modern-smoke behind only the fork-PR guard: got %v", fs)
+	}
+	notNeeded := strings.Replace(gated, "  modern-smoke:\n    needs: [version-check]", "  modern-smoke:\n    needs: []", 1)
+	if got := rules(macosJobGated(repo(t, map[string]string{".github/workflows/release.yml": notNeeded}))); got != "macos-job-gated" {
+		t.Errorf("an if: naming a job it does not need: got %q", got)
+	}
+	matrix := strings.Replace(forkGuard, "    runs-on: macos-26", "    strategy: {matrix: {os: [macos-15-intel, macos-26]}}\n    runs-on: ${{ matrix.os }}", 1)
+	if got := rules(macosJobGated(repo(t, map[string]string{".github/workflows/release.yml": matrix}))); got != "macos-job-gated" {
+		t.Errorf("a macOS matrix: got %q", got)
+	}
+	declared := repo(t, map[string]string{".github/workflows/release.yml": forkGuard,
+		"INGREDIENTS.md": "# I\n\n## Conformance deviations\n\n- macos-ungated:release.yml:modern-smoke: it must run on every pull request\n"})
+	if got := rules(macosJobGated(declared)); got != "" {
+		t.Errorf("declared ungated: got %q", got)
+	}
+	permitOnly := repo(t, map[string]string{".github/workflows/release.yml": forkGuard,
+		"INGREDIENTS.md": "# I\n\n## Conformance deviations\n\n- macos-runner:release.yml:modern-smoke: the arm64 slice\n"})
+	if got := rules(macosJobGated(permitOnly)); got != "macos-job-gated" {
+		t.Errorf("a macos-runner permit is not an exemption from gating: got %q", got)
+	}
+	noPublisher := repo(t, map[string]string{".github/workflows/ci.yml": "jobs:\n  t:\n    runs-on: macos-26\n    steps:\n      - run: true\n"})
+	if got := rules(macosJobGated(noPublisher)); got != "" {
+		t.Errorf("a workflow that never publishes has no publish output to gate on: got %q", got)
+	}
+}
+
+func TestRenovateAutomergeDeclared(t *testing.T) {
+	off := `{"extends": ["config:recommended"], "automerge": false}`
+	if got := rules(renovateAutomergeDeclared(repo(t, map[string]string{"renovate.json": off}))); got != "renovate-automerge-declared" {
+		t.Errorf("undeclared automerge off: got %q", got)
+	}
+	declared := repo(t, map[string]string{".github/renovate.json": off,
+		"INGREDIENTS.md": "# I\n\n## Conformance deviations\n\n- renovate-automerge-off: a human reads every upstream bump\n"})
+	if got := rules(renovateAutomergeDeclared(declared)); got != "" {
+		t.Errorf("declared: got %q", got)
+	}
+	nested := `{"packageRules": [{"matchPackageNames": ["x"], "automerge": false}], "automerge": true}`
+	if got := rules(renovateAutomergeDeclared(repo(t, map[string]string{"renovate.json": nested}))); got != "" {
+		t.Errorf("a per-package rule is not repo-wide: got %q", got)
+	}
+	if got := rules(renovateAutomergeDeclared(repo(t, map[string]string{}))); got != "" {
+		t.Errorf("no config: got %q", got)
+	}
+}
