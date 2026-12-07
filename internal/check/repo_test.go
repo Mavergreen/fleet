@@ -118,3 +118,23 @@ func TestFindingString(t *testing.T) {
 		t.Error("a finding without a line omits it")
 	}
 }
+
+// Ported from shipyard's check 8 cases (tests/check-family-conventions-1-test.sh): a repeated key
+// inside a step, and malformed indentation, each fail naming the file.
+func TestWorkflowParsesCheck8Cases(t *testing.T) {
+	for name, body := range map[string]string{
+		"duplicate with: in a step": "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n        with:\n          fetch-depth: 1\n",
+		"bad indent":                "name: x\non: [push]\njobs:\n  a:\n   steps:\n  - bad indent\n",
+	} {
+		_, fs, err := Load(tree(t, map[string]string{".github/workflows/broken.yml": body}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(fs) != 1 || fs[0].Rule != "workflow-parses" || fs[0].Path != ".github/workflows/broken.yml" {
+			t.Errorf("%s: want one workflow-parses finding naming broken.yml, got %v", name, fs)
+		}
+		if name == "duplicate with: in a step" && !strings.Contains(fs[0].Msg, "twice") {
+			t.Errorf("a repeated key must be named as one: %v", fs)
+		}
+	}
+}
