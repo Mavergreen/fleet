@@ -31,6 +31,10 @@ no Sparkle updater and no feed, and signs nothing, so there is no `scan-for-key.
 - golang: components/golang/version
 - go-upstream: components/go-upstream/version
 
+## Trust
+
+- trust: deviates: arm64 and Linux slices use upstream Go 1.27 trust (QUEUE NEW)
+
 ## Conformance deviations
 
 - scheme: fleet is its own upstream (no upstream release to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
