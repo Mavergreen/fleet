@@ -27,6 +27,7 @@
 .Nm
 .Cm check
 .Op Fl -rule Ar name ...
+.Op Fl -grandfathered Ar file
 .Op Fl -json
 .Op Ar dir
 .Nm
@@ -86,6 +87,14 @@ Each finding prints as
 .Ql path:line: rule: message .
 .Fl -rule
 runs only the named rules.
+.Fl -grandfathered
+reads shipyard's
+.Pa scripts/conventions-grandfathered :
+a
+.Ql check repo key
+line there excuses that key in the repo named by
+.Ev GITHUB_REPOSITORY ,
+else by origin's URL.
 Exits 0 when clean, 1 with findings, 2 on a usage error or an unreadable
 .Ar dir .
 A workflow that does not parse, or uses a YAML anchor, alias, custom tag or repeated key, is a

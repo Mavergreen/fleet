@@ -38,6 +38,8 @@ func Rules() []Rule {
 		{"renovate-automerge-declared", renovateAutomergeDeclared},
 		{"no-tag-trigger", noTagTrigger},
 		{"release-concurrency", releaseConcurrency},
+		{"macos-runner-declared", macosRunnerDeclared},
+		{"macos-needs-linux-first", macosNeedsLinuxFirst},
 	}
 }
 

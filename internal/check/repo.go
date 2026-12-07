@@ -29,6 +29,10 @@ type Repo struct {
 	Renovate     []byte
 	RenovatePath string
 	Tracked      []string
+	// Name is the repo's name, for shipyard's conventions-grandfathered lines.
+	Name string
+	// Grandfathered holds shipyard's conventions-grandfathered lines, when the caller passes them.
+	Grandfathered []string
 }
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}
@@ -83,6 +87,7 @@ func Load(dir string) (*Repo, []Finding, error) {
 		}
 	}
 	r.Tracked = tracked(abs)
+	r.Name = repoName(abs)
 	return r, findings, nil
 }
 

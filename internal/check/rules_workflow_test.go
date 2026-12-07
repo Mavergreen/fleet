@@ -273,3 +273,129 @@ func TestReleaseConcurrency(t *testing.T) {
 		t.Errorf("a workflow that neither is release.yml nor publishes: got %q", got)
 	}
 }
+
+func ci(t *testing.T, jobs string, extra map[string]string) *Repo {
+	t.Helper()
+	files := map[string]string{".github/workflows/ci.yml": "name: ci\non: push\njobs:\n" + jobs + "\n"}
+	for k, v := range extra {
+		files[k] = v
+	}
+	r := repo(t, files)
+	r.Name = "ed25519"
+	return r
+}
+
+func keys(fs []Finding) string {
+	var s []string
+	for _, f := range fs {
+		s = append(s, f.Path+"|"+f.Msg[:strings.Index(f.Msg, " ")])
+	}
+	return strings.Join(s, ",")
+}
+
+// Ported from shipyard's check 36 cases (tests/check-family-conventions-7-test.sh).
+func TestMacosRunnerDeclared(t *testing.T) {
+	job := func(body string) string {
+		return "  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  mac:\n    needs: [lint]\n" + body
+	}
+	scalar := job("    runs-on: macos-14\n    steps:\n      - run: true")
+	for name, body := range map[string]string{
+		"macos-14":     scalar,
+		"macos-latest": job("    runs-on: macos-latest\n    steps:\n      - run: true"),
+		"xcode":        job("    runs-on: xcode-27\n    steps:\n      - run: true"),
+		"a list":       job("    runs-on: [self-hosted, macos-15]\n    steps:\n      - run: true"),
+		"a matrix":     job("    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: true"),
+	} {
+		fs := macosRunnerDeclared(ci(t, body, nil))
+		if rules(fs) != "macos-runner-declared" || !strings.Contains(fs[0].Msg, "macos-runner:ci.yml:mac:") {
+			t.Errorf("%s: got %v", name, fs)
+		}
+	}
+	for name, body := range map[string]string{
+		"a Linux matrix": job("    strategy:\n      matrix:\n        os: [ubuntu-latest, ubuntu-24.04-arm]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo macos-14"),
+		"ubuntu":         job("    runs-on: ubuntu-latest\n    steps:\n      - run: true"),
+	} {
+		if got := rules(macosRunnerDeclared(ci(t, body, nil))); got != "" {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+	dev := map[string]string{"INGREDIENTS.md": "# I\n\n## Conformance deviations\n\n- macos-runner:ci.yml:mac: the 10.9 guest needs a macOS host, exit when a Linux host runs it\n"}
+	if got := rules(macosRunnerDeclared(ci(t, scalar, dev))); got != "" {
+		t.Errorf("a declared deviation: got %q", got)
+	}
+	for line, want := range map[string]string{
+		"macos-runner ed25519 ci.yml:mac":    "",
+		"macos-runner ed25519 ci.yml:other":  "macos-runner-declared",
+		"macos-runner other-repo ci.yml:mac": "macos-runner-declared",
+		"packager ed25519 ci.yml:mac":        "macos-runner-declared",
+	} {
+		r := ci(t, scalar, nil)
+		r.Grandfathered = []string{line}
+		if got := rules(macosRunnerDeclared(r)); got != want {
+			t.Errorf("grandfathered %q: got %q, want %q", line, got, want)
+		}
+	}
+	two := ci(t, scalar, map[string]string{".github/workflows/other.yml": "name: other\non: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n  mac:\n    needs: [lint]\n    runs-on: macos-14\n"})
+	two.Grandfathered = []string{"macos-runner ed25519 ci.yml:mac"}
+	if fs := macosRunnerDeclared(two); len(fs) != 1 || fs[0].Path != ".github/workflows/other.yml" {
+		t.Errorf("the same job id in another workflow is its own key: %v", fs)
+	}
+}
+
+// Ported from shipyard's check 38 cases (tests/check-family-conventions-8-test.sh).
+func TestMacosNeedsLinuxFirst(t *testing.T) {
+	const lint = "  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+	const mac = "  mac:\n    runs-on: macos-26\n    steps:\n      - run: true\n"
+	gate := func(on, runner string) map[string]string {
+		return map[string]string{".github/workflows/gate.yml": "name: gate\non: " + on + "\njobs:\n  notes:\n    runs-on: " + runner + "\n    steps:\n      - run: true\n"}
+	}
+	for name, c := range map[string]struct {
+		jobs  string
+		extra map[string]string
+		want  string
+	}{
+		"needs nothing":           {mac, nil, "ci.yml:mac"},
+		"needs a Linux job":       {lint + mac + "    needs: [lint]", nil, ""},
+		"needs: a single name":    {lint + mac + "    needs: lint", nil, ""},
+		"through a macOS job":     {lint + "  mid:\n    needs: [lint]\n    runs-on: macos-15\n" + mac + "    needs: [mid]", nil, ""},
+		"only macOS jobs":         {"  mid:\n    runs-on: macos-15\n" + mac + "    needs: [mid]", nil, "ci.yml:mid,ci.yml:mac"},
+		"self-hosted":             {"  other:\n    runs-on: self-hosted\n" + mac + "    needs: [other]", nil, "ci.yml:mac"},
+		"xcode":                   {"  mac:\n    runs-on: xcode-16\n", nil, "ci.yml:mac"},
+		"an ubuntu matrix":        {"  lint:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, ubuntu-24.04-arm]\n    runs-on: ${{ matrix.os }}\n" + mac + "    needs: [lint]", nil, ""},
+		"a mixed matrix":          {"  lint:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-26]\n    runs-on: ${{ matrix.os }}\n  mac:\n    needs: [lint]\n    runs-on: macos-26\n", nil, "ci.yml:lint,ci.yml:mac"},
+		"shipyard's workflow":     {"  conventions:\n    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1\n" + mac + "    needs: [conventions]", nil, ""},
+		"another org's":           {"  elsewhere:\n    uses: Someone/else/.github/workflows/x.yml@v1\n" + mac + "    needs: [elsewhere]", nil, "ci.yml:mac"},
+		"a local ubuntu workflow": {"  gate:\n    uses: ./.github/workflows/gate.yml\n" + mac + "    needs: [gate]", gate("workflow_call", "ubuntu-24.04"), ""},
+		"a local macOS workflow":  {"  gate:\n    uses: ./.github/workflows/gate.yml\n" + mac + "    needs: [gate]", gate("workflow_call", "macos-26"), "ci.yml:gate,ci.yml:mac"},
+		"an ungated caller of a local macOS workflow": {lint + "  smoke:\n    uses: ./.github/workflows/gate.yml\n", gate("\n  workflow_call:", "macos-26"), "ci.yml:smoke"},
+		"a gated caller": {lint + "  smoke:\n    needs: [lint]\n    uses: ./.github/workflows/gate.yml\n", gate("\n  workflow_call:", "macos-26"), ""},
+		"no macOS job":   {lint, nil, ""},
+	} {
+		fs := macosNeedsLinuxFirst(ci(t, c.jobs, c.extra))
+		var got []string
+		for _, f := range fs {
+			k := strings.TrimPrefix(f.Msg, "linux-gate ")
+			got = append(got, k[:strings.Index(k, ": ")])
+		}
+		if strings.Join(got, ",") != c.want {
+			t.Errorf("%s: got %q, want %q (%v)", name, strings.Join(got, ","), c.want, fs)
+		}
+		for _, f := range fs {
+			if !strings.Contains(f.Msg, "add needs: on a Linux gate job") {
+				t.Errorf("%s: the message must say what to add: %v", name, f)
+			}
+		}
+	}
+	for line, want := range map[string]int{
+		"linux-gate ed25519 ci.yml:mac":    0,
+		"linux-gate ed25519 ci.yml:other":  1,
+		"linux-gate other-repo ci.yml:mac": 1,
+		"macos-runner ed25519 ci.yml:mac":  1,
+	} {
+		r := ci(t, mac, nil)
+		r.Grandfathered = []string{line}
+		if got := len(macosNeedsLinuxFirst(r)); got != want {
+			t.Errorf("grandfathered %q: %d findings, want %d", line, got, want)
+		}
+	}
+}

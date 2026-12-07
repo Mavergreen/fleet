@@ -92,20 +92,6 @@ func (r *Repo) isShipyard() bool {
 
 var deviationsSection = regexp.MustCompile(`(?ms)^## Conformance deviations[ \t]*$(.*?)(?:^## |\z)`)
 
-// declares reports whether INGREDIENTS.md's Conformance deviations has a line starting "- prefix".
-func (r *Repo) declares(prefix string) bool {
-	m := deviationsSection.FindStringSubmatch(r.Ingredients)
-	if m == nil {
-		return false
-	}
-	for _, l := range strings.Split(m[1], "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "- "+prefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // releaseWorkflowFound: a repo that declares a release scheme publishes from some workflow,
 // whatever the file is called, so renaming release.yml cannot switch the checks off.
 func releaseWorkflowFound(r *Repo) []Finding {
@@ -258,7 +244,7 @@ func macosJobGated(r *Repo) []Finding {
 		keys, vals := pairs(get(w.Root, "jobs"))
 		for i, j := range vals {
 			name := keys[i].Value
-			if !onMacos(j) || r.declares("macos-ungated:"+file+":"+name+":") {
+			if !onMacos(j) || r.deviated("macos-ungated", file+":"+name) {
 				continue
 			}
 			needs := map[string]bool{}
@@ -290,7 +276,7 @@ func renovateAutomergeDeclared(r *Repo) []Finding {
 	if json.Unmarshal(r.Renovate, &cfg) != nil {
 		return nil
 	}
-	if string(cfg["automerge"]) != "false" || r.declares("renovate-automerge-off:") {
+	if string(cfg["automerge"]) != "false" || r.deviated("renovate-automerge-off", "") {
 		return nil
 	}
 	return []Finding{{Rule: "renovate-automerge-declared", Path: r.RenovatePath,
@@ -351,6 +337,152 @@ func releaseConcurrency(r *Repo) []Finding {
 		}
 		if c := get(conc, "cancel-in-progress"); c == nil || !strings.Contains(text(c), "pull_request") {
 			bad(conc.Line, "cancel-in-progress can cancel a run that publishes; set it to ${{ github.event_name == 'pull_request' }}, the only event that may supersede")
+		}
+	}
+	return out
+}
+
+var (
+	macRunner   = regexp.MustCompile(`(?i)(macos|xcode)-`)
+	notLinuxRun = regexp.MustCompile(`(?i)(macos|xcode|windows)-|self-hosted`)
+)
+
+// runsOn is a job's runs-on text, plus its matrix when runs-on reads one, as checks 36 and 38 read it.
+func runsOn(job *yaml.Node) string {
+	var b strings.Builder
+	walkScalars(get(job, "runs-on"), func(n *yaml.Node) { b.WriteString(n.Value + " ") })
+	if strings.Contains(b.String(), "matrix") {
+		walkScalars(get(get(job, "strategy"), "matrix"), func(n *yaml.Node) { b.WriteString(n.Value + " ") })
+	}
+	return b.String()
+}
+
+func (r *Repo) workflow(rel string) *Workflow {
+	for i := range r.Workflows {
+		if r.Workflows[i].Path == rel {
+			return &r.Workflows[i]
+		}
+	}
+	return nil
+}
+
+// localCall is the workflow a job calls with uses: ./.github/workflows/..., or nil.
+func (r *Repo) localCall(job *yaml.Node) *Workflow {
+	if u := text(get(job, "uses")); strings.HasPrefix(u, "./.github/workflows/") {
+		return r.workflow(strings.TrimPrefix(u, "./"))
+	}
+	return nil
+}
+
+func (r *Repo) onMac(job *yaml.Node) bool {
+	if macRunner.MatchString(runsOn(job)) {
+		return true
+	}
+	if w := r.localCall(job); w != nil {
+		_, vals := pairs(get(w.Root, "jobs"))
+		for _, j := range vals {
+			if macRunner.MatchString(runsOn(j)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (r *Repo) onLinux(job *yaml.Node) bool {
+	if u := text(get(job, "uses")); u != "" {
+		if strings.HasPrefix(u, "Mavergreen/shipyard/.github/workflows/") {
+			return true
+		}
+		w := r.localCall(job)
+		if w == nil {
+			return false
+		}
+		_, vals := pairs(get(w.Root, "jobs"))
+		for _, j := range vals {
+			if !r.onLinux(j) {
+				return false
+			}
+		}
+		return len(vals) > 0
+	}
+	ro := runsOn(job)
+	return strings.Contains(ro, "ubuntu-") && !notLinuxRun.MatchString(ro)
+}
+
+func reusableOnly(w Workflow) bool {
+	on := get(w.Root, "on")
+	if on == nil {
+		return false
+	}
+	if on.Kind == yaml.ScalarNode {
+		return on.Value == "workflow_call"
+	}
+	ks := scalars(on)
+	if on.Kind == yaml.MappingNode {
+		k, _ := pairs(on)
+		ks = nil
+		for _, x := range k {
+			ks = append(ks, x.Value)
+		}
+	}
+	return len(ks) == 1 && ks[0] == "workflow_call"
+}
+
+// macosRunnerDeclared: a job on a macos-* or xcode-* runner is declared (macos-runner:<file>:<job>)
+// or grandfathered, since those runners are scarce (shipyard's check 36).
+func macosRunnerDeclared(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		file := path.Base(w.Path)
+		ks, vals := pairs(get(w.Root, "jobs"))
+		for i, j := range vals {
+			key := file + ":" + ks[i].Value
+			if !macRunner.MatchString(runsOn(j)) || r.excused("macos-runner", key) {
+				continue
+			}
+			out = append(out, Finding{Rule: "macos-runner-declared", Path: w.Path, Line: ks[i].Line,
+				Msg: "macos-runner " + key + ": that job runs on a macos-* runner, and those are scarce; move it to Linux, or declare - macos-runner:" + key + ": <why it needs macOS, and its exit> under INGREDIENTS.md's ## Conformance deviations"})
+		}
+	}
+	return out
+}
+
+// macosNeedsLinuxFirst: a macOS job reaches, through needs:, a job on Linux, so it never spends a
+// scarce runner failing on what Linux would have caught (shipyard's check 38).
+func macosNeedsLinuxFirst(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		if reusableOnly(w) {
+			continue
+		}
+		file := path.Base(w.Path)
+		jobs := get(w.Root, "jobs")
+		ks, vals := pairs(jobs)
+		for i, j := range vals {
+			if !r.onMac(j) {
+				continue
+			}
+			seen := map[string]bool{}
+			todo := scalars(get(j, "needs"))
+			ok := false
+			for len(todo) > 0 && !ok {
+				n := todo[len(todo)-1]
+				todo = todo[:len(todo)-1]
+				dep := get(jobs, n)
+				if seen[n] || dep == nil {
+					continue
+				}
+				seen[n] = true
+				ok = r.onLinux(dep)
+				todo = append(todo, scalars(get(dep, "needs"))...)
+			}
+			key := file + ":" + ks[i].Value
+			if ok || r.grandfathered("linux-gate", key) {
+				continue
+			}
+			out = append(out, Finding{Rule: "macos-needs-linux-first", Path: w.Path, Line: ks[i].Line,
+				Msg: "linux-gate " + key + ": that job runs on a macOS runner, and nothing it needs runs on Linux first; add needs: on a Linux gate job (runs-on: ubuntu-latest) that runs the host-agnostic checks first"})
 		}
 	}
 	return out

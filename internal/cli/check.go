@@ -9,12 +9,21 @@ import (
 	"github.com/Mavergreen/fleet/internal/check"
 )
 
-const checkArgs = "check [--rule NAME]... [DIR]"
+const checkArgs = "check [--rule NAME]... [--grandfathered FILE] [DIR]"
 
 func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 	usage := func() int { fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, checkArgs); return 2 }
 	var only, dirs []string
+	grandfathered := ""
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--grandfathered" {
+			if i+1 == len(args) {
+				return usage()
+			}
+			i++
+			grandfathered = args[i]
+			continue
+		}
 		if args[i] == "--rule" {
 			if i+1 == len(args) {
 				return usage()
@@ -40,6 +49,12 @@ func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 	if err != nil {
 		fmt.Fprintf(e.Stderr, "mavergreen-fleet check: %v\n", err)
 		return 2
+	}
+	if grandfathered != "" {
+		if err := r.LoadGrandfathered(grandfathered); err != nil {
+			fmt.Fprintf(e.Stderr, "mavergreen-fleet check: %v\n", err)
+			return 2
+		}
 	}
 	if len(only) > 0 && !contains(only, "workflow-parses") {
 		fs = nil

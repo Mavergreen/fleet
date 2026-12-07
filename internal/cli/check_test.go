@@ -36,6 +36,8 @@ func TestCheckExitCodes(t *testing.T) {
 		{[]string{"check", clean, broken}, 2},
 		{[]string{"check", filepath.Join(clean, "absent")}, 2},
 		{[]string{"check", "--rule", "no-such-rule", clean}, 2},
+		{[]string{"check", "--grandfathered", filepath.Join(clean, "absent"), clean}, 2},
+		{[]string{"check", clean, "--grandfathered"}, 2},
 	} {
 		e, _, _ := testEnv()
 		if got := Run(c.args, e); got != c.want {
@@ -70,5 +72,22 @@ func TestCheckCleanJSONIsEmptyList(t *testing.T) {
 	}
 	if out.String() != "[]\n" {
 		t.Errorf("got %q", out.String())
+	}
+}
+
+func TestCheckGrandfathered(t *testing.T) {
+	mac := checkTree(t, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n  mac:\n    needs: [lint]\n    runs-on: macos-26\n"})
+	gf := filepath.Join(t.TempDir(), "conventions-grandfathered")
+	if err := os.WriteFile(gf, []byte("macos-runner thing ci.yml:mac\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "Mavergreen/thing")
+	e, _, _ := testEnv()
+	if got := Run([]string{"check", "--rule", "macos-runner-declared", mac}, e); got != 1 {
+		t.Errorf("without the list: exit %d, want 1", got)
+	}
+	e, out, _ := testEnv()
+	if got := Run([]string{"check", "--rule", "macos-runner-declared", "--grandfathered", gf, mac}, e); got != 0 {
+		t.Errorf("a grandfathered line excuses the job: exit %d\n%s", got, out)
 	}
 }
