@@ -10,7 +10,7 @@ import (
 var runsTests = regexp.MustCompile(`run-repo-tests|ctest`)
 
 // testsRun: test files that exist are run by something; hand enumeration is how a suite quietly stops
-// running (check 2).
+// running.
 func testsRun(r *Repo) []Finding {
 	if r.releaseYml() == nil || r.ciMentions(runsTests) {
 		return nil
@@ -57,7 +57,7 @@ func conformanceDeviationLines(ingredients string) []string {
 }
 
 // commentsCite: once a repo lists its comment reasons in comment-reasons, every comment in its tracked
-// *.sh and *.yml cites one -- "# platform: <a fact>" or "# spec: <a locatable pointer>" (check 15).
+// *.sh and *.yml cites one -- "# platform: <a fact>" or "# spec: <a locatable pointer>".
 func commentsCite(r *Repo) []Finding {
 	const rule = "comments-cite"
 	if r.releaseYml() == nil {
@@ -183,7 +183,7 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 			if tag == "spec" {
 				rest := strings.TrimLeft(strings.TrimPrefix(line, "spec:"), " \t")
 				if !locatable.MatchString(rest) {
-					out = append(out, violation{fnr, "spec: needs a locatable citation -- e.g. \"# spec: claude-plugins/mavergreen/skills/mavergreen-conventions/SKILL.md check 15\""})
+					out = append(out, violation{fnr, "spec: needs a locatable citation -- e.g. \"# spec: Mavergreen/fleet comments-cite\""})
 					intag = false
 					continue
 				}

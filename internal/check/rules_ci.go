@@ -83,7 +83,7 @@ func joinContinued(lines []string, trim bool, endRe *regexp.Regexp) []string {
 var backslashEnd = regexp.MustCompile(`\\$`)
 
 // signingScanned: a workflow that signs also calls scan-for-key.yml, and every sign_and_appcast.sh
-// call passes --product and --feed-dir and redirects nothing (shipyard's check 12).
+// call passes --product and --feed-dir and redirects nothing.
 func signingScanned(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -148,7 +148,7 @@ func (r *Repo) flagValues(flag string) []string {
 }
 
 // notesShared: the release body comes from release-notes.sh, nothing else writes RELEASE_NOTES.md,
-// GitHub's notes are not used, and every --notes-file is a path the generator wrote (check 14).
+// GitHub's notes are not used, and every --notes-file is a path the generator wrote.
 func notesShared(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -181,7 +181,7 @@ func notesShared(r *Repo) []Finding {
 	return out
 }
 
-// ciCallsGate: CI records the source tree before the build and asserts it after (check 19).
+// ciCallsGate: CI records the source tree before the build and asserts it after.
 func ciCallsGate(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -200,7 +200,7 @@ func ciCallsGate(r *Repo) []Finding {
 
 // ownSources is the tracked shell, workflow and CMake files (the root CMakeLists.txt, as git ls-files
 // reads the pathspec) outside tests/ and vendored trees, with
-// their non-comment lines: the files check 21 reads for a pkg build.
+// their non-comment lines: the files pkg-conformance reads for a pkg build.
 func (r *Repo) ownSources() (names []string, live map[string][]string) {
 	var vendored []string
 	for _, d := range r.Deviations() {
@@ -256,7 +256,7 @@ const releaseKey = ".github/workflows/release.yml"
 
 // pkgBuild says what builds a .pkg here ("" when nothing does), whether the repo publishes it, and
 // why a declared pkg-builder-library is refused ("" when it stands or none is declared): the facts
-// checks 21, 23, 24 and 29 share.
+// pkg-conformance and pkg-staged and pkg-registered and on-target-acceptance share.
 func (r *Repo) pkgBuild() (builds string, publishes bool, libWhy string) {
 	names, live := r.ownSources()
 	stv := ""
@@ -322,7 +322,7 @@ func (r *Repo) pkgBuild() (builds string, publishes bool, libWhy string) {
 }
 
 // pkgConformance: a repo that builds a .pkg runs check-artifact-conformance.sh, and one declared a
-// pkg-builder-library publishes no pkg (check 21).
+// pkg-builder-library publishes no pkg.
 func pkgConformance(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil

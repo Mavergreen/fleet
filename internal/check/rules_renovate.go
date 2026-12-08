@@ -12,7 +12,7 @@ const familyRenovate = ".github/renovate.json"
 var restatesIgnoreTests = regexp.MustCompile(`"ignoreTests"[[:space:]]*:[[:space:]]*false`)
 
 // renovateNoRestatedPreset: .github/renovate.json restates no value the shared preset already sets;
-// the same key with another value is a legal override (check 4).
+// the same key with another value is a legal override.
 func renovateNoRestatedPreset(r *Repo) []Finding {
 	if r.releaseYml() == nil || !r.exists(familyRenovate) {
 		return nil
@@ -49,7 +49,7 @@ func described(raw json.RawMessage) bool {
 }
 
 // automergeExceptionDescribed: a packageRule that sets automerge says, in its description, why a
-// green build is not enough; unexplained, it reads as drift, not a decision (check 4b).
+// green build is not enough; unexplained, it reads as drift, not a decision.
 func automergeExceptionDescribed(r *Repo) []Finding {
 	const rule = "automerge-exception-described"
 	if r.releaseYml() == nil || !r.exists(familyRenovate) {
@@ -138,8 +138,7 @@ func group(re *regexp.Regexp, m []string, name string) (string, bool) {
 }
 
 // renovateSuffixVersioning: a regex manager whose captured pin ends in -mavericks.N compares N with
-// regex versioning; default versioning coerces the suffix away and every repackage compares equal
-// (check 13).
+// regex versioning; default versioning coerces the suffix away and every repackage compares equal.
 func renovateSuffixVersioning(r *Repo) []Finding {
 	const rule = "renovate-suffix-versioning"
 	if r.releaseYml() == nil || !r.exists(familyRenovate) || !r.InGit {
@@ -253,7 +252,7 @@ var otherRenovatePaths = []string{"renovate.json", "renovate.json5", ".renovater
 	".github/renovate.json5", ".gitlab/renovate.json", ".gitlab/renovate.json5"}
 
 // renovateConfigPath: the family's Renovate config is .github/renovate.json and no other path, which
-// the Renovate rules would never read (check 26).
+// the Renovate rules would never read.
 func renovateConfigPath(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil

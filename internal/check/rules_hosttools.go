@@ -355,7 +355,7 @@ func macOnlyCalls(text string) []toolHit {
 
 // hostTools: every tracked script declares its host in its header, and a host-agnostic one runs no
 // macOS-only tool unless the line above says how the call is guarded; a repo where no script declares
-// a host has not adopted the split and passes (check 22).
+// a host has not adopted the split and passes.
 func hostTools(r *Repo) []Finding {
 	const rule = "host-tools"
 	if r.releaseYml() == nil {

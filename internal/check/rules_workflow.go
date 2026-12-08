@@ -284,7 +284,7 @@ func renovateAutomergeDeclared(r *Repo) []Finding {
 }
 
 // noTagTrigger: no workflow runs on a pushed tag, since a release's version is derived, never
-// hand-chosen (shipyard's check 40d).
+// hand-chosen.
 func noTagTrigger(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {
@@ -304,7 +304,7 @@ func noTagTrigger(r *Repo) []Finding {
 
 // releaseConcurrency: release.yml, and any workflow that publishes, declares concurrency whose group
 // is keyed per run (a queued publish is otherwise evicted by the next arrival, silently) and whose
-// cancel-in-progress names only pull_request (shipyard's checks 1 and 1b).
+// cancel-in-progress names only pull_request.
 func releaseConcurrency(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {
@@ -347,7 +347,7 @@ var (
 	notLinuxRun = regexp.MustCompile(`(?i)(macos|xcode|windows)-|self-hosted`)
 )
 
-// runsOn is a job's runs-on text, plus its matrix when runs-on reads one, as checks 36 and 38 read it.
+// runsOn is a job's runs-on text, plus its matrix when runs-on reads one, as macos-runner-declared and macos-needs-linux-first read it.
 func runsOn(job *yaml.Node) string {
 	var b strings.Builder
 	walkScalars(get(job, "runs-on"), func(n *yaml.Node) { b.WriteString(n.Value + " ") })
@@ -430,7 +430,7 @@ func reusableOnly(w Workflow) bool {
 }
 
 // macosRunnerDeclared: a job on a macos-* or xcode-* runner is declared (macos-runner:<file>:<job>)
-// or grandfathered, since those runners are scarce (shipyard's check 36).
+// or grandfathered, since those runners are scarce.
 func macosRunnerDeclared(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {
@@ -449,7 +449,7 @@ func macosRunnerDeclared(r *Repo) []Finding {
 }
 
 // macosNeedsLinuxFirst: a macOS job reaches, through needs:, a job on Linux, so it never spends a
-// scarce runner failing on what Linux would have caught (shipyard's check 38).
+// scarce runner failing on what Linux would have caught.
 func macosNeedsLinuxFirst(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {

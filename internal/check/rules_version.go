@@ -41,7 +41,7 @@ var (
 )
 
 // versionDerived: release.yml derives its version with release-version.sh, directly or through
-// release-decision.sh, and no other deriver (shipyard's check 40b).
+// release-decision.sh, and no other deriver.
 func versionDerived(r *Repo) []Finding {
 	w := r.releaseYml()
 	if w == nil {
@@ -83,8 +83,8 @@ func calls(text string, p *regexp.Regexp) []string {
 }
 
 // versionCheckJob: release.yml has a version-check job on Linux that runs check-release-version.sh
-// --publishing, and every macOS job and the publish job reach it through needs: (shipyard's check 40c;
-// its publisher clause is only-shared-publisher).
+// --publishing, and every macOS job and the publish job reach it through needs:; who publishes
+// is only-shared-publisher's question.
 func versionCheckJob(r *Repo) []Finding {
 	w := r.releaseYml()
 	if w == nil {

@@ -73,7 +73,7 @@ func clip(s string, n int) string {
 	return s
 }
 
-// mscCanonical: a product's msc.sh is shipyard's canonical template, byte for byte (check 17).
+// mscCanonical: a product's msc.sh is shipyard's canonical template, byte for byte.
 func mscCanonical(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -111,13 +111,13 @@ func mscCanonical(r *Repo) []Finding {
 	return out
 }
 
-// stageCall is a call of stage_product.sh in command position, as checks 18 and 23 read one.
+// stageCall is a call of stage_product.sh in command position, as launcher-only and pkg-staged read one.
 var stageCall = regexp.MustCompile(`(^|[;&|` + "`" + `]|[$]\(|[[:space:]]then|[[:space:]]do|[[:space:]]exec|^then|^do|^exec|^[[:space:]]*-?[[:space:]]*run:|[[:space:](]COMMAND)[[:space:]]*((if|elif|while|until|!)[[:space:]]+)*((/bin/)?sh([[:space:]]+-[A-Za-z]+)*[[:space:]]+[^[:space:]=]*stage_product\.sh|[^[:space:]=]*/stage_product\.sh)"*([[:space:]]|$)`)
 
 var nonBlank = regexp.MustCompile(`[^[:space:]]`)
 
 // pkgStaged: a repo that builds a .pkg calls stage_product.sh for its install scripts and manifest,
-// or a pinned library's build does it (staged-by:<library>) (check 23).
+// or a pinned library's build does it (staged-by:<library>).
 func pkgStaged(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -150,7 +150,7 @@ func pkgStaged(r *Repo) []Finding {
 }
 
 // pkgRegistered: in CI, a repo that publishes a .pkg is named in shipyard's product-names registry,
-// from which every feed URL and updater identity is derived (check 24).
+// from which every feed URL and updater identity is derived.
 func pkgRegistered(r *Repo) []Finding {
 	gr := os.Getenv("GITHUB_REPOSITORY")
 	if r.releaseYml() == nil || gr == "" || r.deviated("product-layout", releaseKey) {
@@ -181,7 +181,7 @@ func pkgRegistered(r *Repo) []Finding {
 var translated = regexp.MustCompile(`(^|[^A-Za-z0-9_./-])((/usr/bin/)?arch[[:space:]]+(-x86_64|-arch[[:space:]]+x86_64)|softwareupdate[[:space:]]+--install-rosett[a])([[:space:]]|$)`)
 
 // rosettaDeclared: whatever runs under Rosetta, tests included, is a declared rosetta:<path>
-// deviation, so the family finds each use before macOS drops Rosetta (check 25).
+// deviation, so the family finds each use before macOS drops Rosetta.
 func rosettaDeclared(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -243,7 +243,7 @@ func runsVM(job *yaml.Node) bool {
 
 // onTargetAcceptance: a repo that publishes a .pkg installs and runs it on real 10.9
 // (Mavergreen/mavericks-vm) in a release.yml job its publish job needs; only an unscoped on-target
-// deviation stands in for the job (check 29).
+// deviation stands in for the job.
 func onTargetAcceptance(r *Repo) []Finding {
 	w := r.releaseYml()
 	if w == nil {
@@ -301,7 +301,7 @@ func onTargetAcceptance(r *Repo) []Finding {
 }
 
 // noSystemPackager: a pkg is built by stevedore, which runs on any host, not by the system packager,
-// which only macOS has; tests/ and test/ build throwaway pkgs on purpose (check 35).
+// which only macOS has; tests/ and test/ build throwaway pkgs on purpose.
 func noSystemPackager(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -313,7 +313,7 @@ func noSystemPackager(r *Repo) []Finding {
 			continue
 		}
 		out = append(out, Finding{Rule: "no-system-packager", Path: f, Line: i + 1,
-			Msg: "builds a pkg with the system packager directly, which only a macOS host has; build it with stevedore's component and product commands, or declare '- packager:" + f + ": <why it must, and its exit>' under INGREDIENTS.md's ## Conformance deviations (see the conventions skill, check 35)"})
+			Msg: "builds a pkg with the system packager directly, which only a macOS host has; build it with stevedore's component and product commands, or declare '- packager:" + f + ": <why it must, and its exit>' under INGREDIENTS.md's ## Conformance deviations"})
 	}
 	return out
 }
@@ -327,7 +327,7 @@ var (
 )
 
 // toolchainNames: what the unified toolchains removed or renamed is refused by name; tests/ and
-// test/ may name it to prove it gone (check 41).
+// test/ may name it to prove it gone.
 func toolchainNames(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -362,7 +362,7 @@ func toolchainNames(r *Repo) []Finding {
 		}
 		out = append(out, Finding{Rule: "toolchain-names", Path: f, Line: first + 1,
 			Msg: "names what the unified toolchains removed or renamed; " + strings.Join(why, "; ") +
-				"; make each change named, or declare '- toolchain-names:" + f + ": <reason, exit>' under INGREDIENTS.md's ## Conformance deviations (see the conventions skill, check 41)"})
+				"; make each change named, or declare '- toolchain-names:" + f + ": <reason, exit>' under INGREDIENTS.md's ## Conformance deviations"})
 	}
 	return out
 }
@@ -371,7 +371,7 @@ var macOrXcode = regexp.MustCompile(`(?i)(macos|xcode)-`)
 
 // modernSmoke: an arm64 slice is declared, and what declares one runs it: release.yml has a
 // modern-smoke job on a macos-* runner that publish needs exactly when INGREDIENTS.md declares
-// '- arm64:<glob>: <reason>'; an arm64-pure-go slice is proven at conformance and needs none (check 37).
+// '- arm64:<glob>: <reason>'; an arm64-pure-go slice is proven at conformance and needs none.
 func modernSmoke(r *Repo) []Finding {
 	w := r.releaseYml()
 	if w == nil || r.grandfathered("modern-smoke", "release.yml:modern-smoke") {
@@ -395,11 +395,11 @@ func modernSmoke(r *Repo) []Finding {
 	f := func(msg string) []Finding { return []Finding{{Rule: "modern-smoke", Path: rel, Msg: msg}} }
 	switch {
 	case decl == "" && pure != "" && job != nil:
-		return f("release.yml has a modern-smoke job, but INGREDIENTS.md declares only arm64-pure-go slices, which conformance proves on Linux -- the job spends a macOS runner on nothing it must prove; remove the job and its macos-runner declaration, or declare the slice '- arm64:<install-path glob>: <reason>' instead (see the conventions skill, check 37)")
+		return f("release.yml has a modern-smoke job, but INGREDIENTS.md declares only arm64-pure-go slices, which conformance proves on Linux -- the job spends a macOS runner on nothing it must prove; remove the job and its macos-runner declaration, or declare the slice '- arm64:<install-path glob>: <reason>' instead")
 	case decl != "" && job == nil:
-		return f("INGREDIENTS.md declares an arm64 slice, but release.yml has no modern-smoke job -- nothing runs the arm64 slice before it ships; add a job named modern-smoke to " + rel + ", on a macos-* runner, that installs the run's own pkg and runs its arm64 slice, and add it to publish's needs: (see the conventions skill, check 37)")
+		return f("INGREDIENTS.md declares an arm64 slice, but release.yml has no modern-smoke job -- nothing runs the arm64 slice before it ships; add a job named modern-smoke to " + rel + ", on a macos-* runner, that installs the run's own pkg and runs its arm64 slice, and add it to publish's needs:")
 	case decl == "" && job != nil:
-		return f("release.yml has a modern-smoke job, but INGREDIENTS.md declares no arm64 slice -- an arm64 slice ships only with a reason; declare '- arm64:<install-path glob>: <who runs it on Apple Silicon, and why>' under INGREDIENTS.md's ## Conformance deviations, or remove the job and ship x86_64 only (see the conventions skill, check 37)")
+		return f("release.yml has a modern-smoke job, but INGREDIENTS.md declares no arm64 slice -- an arm64 slice ships only with a reason; declare '- arm64:<install-path glob>: <who runs it on Apple Silicon, and why>' under INGREDIENTS.md's ## Conformance deviations, or remove the job and ship x86_64 only")
 	case job == nil:
 		return nil
 	}
@@ -409,7 +409,7 @@ func modernSmoke(r *Repo) []Finding {
 		runs += jsonOf(get(get(job, "strategy"), "matrix"))
 	}
 	if !macOrXcode.MatchString(runs) {
-		out = append(out, f("the modern-smoke job does not run on a macos-* runner -- an arm64 slice runs only on Apple Silicon; give the modern-smoke job in "+rel+" runs-on: macos-<version> (see the conventions skill, check 37)")...)
+		out = append(out, f("the modern-smoke job does not run on a macos-* runner -- an arm64 slice runs only on Apple Silicon; give the modern-smoke job in "+rel+" runs-on: macos-<version>")...)
 	}
 	pubs := publishJobs(jobs)
 	if len(pubs) == 0 {
@@ -417,7 +417,7 @@ func modernSmoke(r *Repo) []Finding {
 	}
 	for _, p := range pubs {
 		if !has(needsOf(get(jobs, p)), "modern-smoke") {
-			out = append(out, f("publish does not need the modern-smoke job ("+p+") -- a release can ship an arm64 slice nothing ran; add modern-smoke to "+p+"'s needs: in "+rel+" (see the conventions skill, check 37)")...)
+			out = append(out, f("publish does not need the modern-smoke job ("+p+") -- a release can ship an arm64 slice nothing ran; add modern-smoke to "+p+"'s needs: in "+rel+"")...)
 		}
 	}
 	return out

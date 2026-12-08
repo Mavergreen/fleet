@@ -39,7 +39,7 @@ func offMac(job *yaml.Node) bool {
 
 // shipyardCMakeUsed: configure, test and package with shipyard-cmake, shipyard-ctest and
 // shipyard-cpack, in shell scripts outside tests/ and in the run: steps of every job that may run on
-// macOS, where the launchers pick the pinned cmake (check 18).
+// macOS, where the launchers pick the pinned cmake.
 func launcherOnly(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -118,7 +118,7 @@ var unpinnedFetch = regexp.MustCompile(strings.Join([]string{
 }, "|"))
 
 // fetchesPinned: what a build or test fetches is pinned in a file Renovate bumps; a fetch of the
-// newest release is a declared unpinned:<path> deviation (check 28).
+// newest release is a declared unpinned:<path> deviation.
 func fetchesPinned(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
@@ -132,14 +132,14 @@ func fetchesPinned(r *Repo) []Finding {
 		}
 		out = append(out, Finding{Rule: "fetches-pinned", Path: f, Line: i + 1,
 			Msg: "fetches whatever release is newest instead of a pinned version, with no declared unpinned:<path> deviation: " + clip(ls[i], 90) +
-				"; pin the version in a file a Renovate manager tracks and fetch that one, or declare under INGREDIENTS.md's ## Conformance deviations '- unpinned:" + f + ": <why it must be the newest, and when to reconsider>' (see the conventions skill, check 28)"})
+				"; pin the version in a file a Renovate manager tracks and fetch that one, or declare under INGREDIENTS.md's ## Conformance deviations '- unpinned:" + f + ": <why it must be the newest, and when to reconsider>'"})
 	}
 	return out
 }
 
 var notesBody = regexp.MustCompile(`publish-release.yml|--notes-file|body_path|--generate-notes`)
 
-// notesReachRelease: some workflow gives the release a notes body (check 5, the weak form; check 14
+// notesReachRelease: some workflow gives the release a notes body (the weak form; notes-shared
 // wires the shared notes).
 func notesReachRelease(r *Repo) []Finding {
 	if r.releaseYml() == nil || r.ciMentions(notesBody) {
@@ -152,7 +152,7 @@ func notesReachRelease(r *Repo) []Finding {
 var noUpstreamNotes = regexp.MustCompile(`(?m)No upstream release notes: *[^ \n]`)
 
 // upstreamNotesLinked: a release shipping a new upstream links upstream's own notes, through a
-// committed build/ or scripts/upstream-release-notes-url.sh, or INGREDIENTS.md says why it cannot (check 11).
+// committed build/ or scripts/upstream-release-notes-url.sh, or INGREDIENTS.md says why it cannot.
 func upstreamNotesLinked(r *Repo) []Finding {
 	if r.releaseYml() == nil || noUpstreamNotes.MatchString(r.Ingredients) {
 		return nil

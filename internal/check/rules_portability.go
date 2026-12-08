@@ -207,7 +207,7 @@ func scanLines(f, text string) []string {
 
 // shellPortability: no shell construct the 10.9 base system lacks, in the scripts the family ships and
 // the steps that run in the 10.9 guest, and no ( ) subshell or (( )) command whose status nothing
-// checks (check 10).
+// checks.
 func shellPortability(r *Repo) []Finding {
 	const rule = "shell-portability"
 	if r.releaseYml() == nil {
