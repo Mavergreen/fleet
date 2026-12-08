@@ -23,7 +23,7 @@ func sdkNames(r *Repo) []Finding {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
-		if err != nil || bytes.IndexByte(b, 0) >= 0 || !oldSdkName.Match(b) {
+		if err != nil || !bytes.Contains(b, []byte("sdk1")) || bytes.IndexByte(b, 0) >= 0 || !oldSdkName.Match(b) {
 			continue
 		}
 		for i, l := range strings.Split(string(b), "\n") {

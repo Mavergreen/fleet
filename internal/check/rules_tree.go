@@ -241,7 +241,7 @@ func superpowersIgnored(r *Repo) []Finding {
 	var wrapped []Finding
 	for _, f := range r.Tracked {
 		b := r.read(f)
-		if bytes.IndexByte(b, 0) >= 0 {
+		if !bytes.Contains(b, []byte("QUEUE")) && !bytes.Contains(b, []byte("BACKLOG")) || bytes.IndexByte(b, 0) >= 0 {
 			continue
 		}
 		held := false
