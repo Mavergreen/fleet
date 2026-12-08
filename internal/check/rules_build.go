@@ -1,0 +1,158 @@
+package check
+
+import (
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// plainCMake is cmake, ctest or cpack in command position: line start, a separator, "$(", or
+// then/do/exec. A bare "(" is not command position: `echo "not built (cmake --build x)"` is prose.
+var plainCMake = regexp.MustCompile(`(^|[;&|` + "`" + `]|[$]\(|[[:space:]]then|[[:space:]]do|[[:space:]]exec|^then|^do|^exec)[[:space:]]*(cmake|ctest|cpack)([[:space:]]|$)`)
+
+// offMac reports whether a job's runs-on is plainly not macOS: every label a string with no
+// expression and no "macos". A job that cannot be told is judged.
+func offMac(job *yaml.Node) bool {
+	ro := get(job, "runs-on")
+	var labels []*yaml.Node
+	switch {
+	case ro == nil:
+		return false
+	case ro.Kind == yaml.SequenceNode:
+		labels = ro.Content
+	default:
+		labels = []*yaml.Node{ro}
+	}
+	if len(labels) == 0 {
+		return false
+	}
+	for _, l := range labels {
+		if l.Kind != yaml.ScalarNode || l.Tag != "!!str" || strings.Contains(l.Value, "${{") ||
+			strings.Contains(strings.ToLower(l.Value), "macos") {
+			return false
+		}
+	}
+	return true
+}
+
+// shipyardCMakeUsed: configure, test and package with shipyard-cmake, shipyard-ctest and
+// shipyard-cpack, in shell scripts outside tests/ and in the run: steps of every job that may run on
+// macOS, where the launchers pick the pinned cmake (check 18).
+func shipyardCMakeUsed(r *Repo) []Finding {
+	if r.releaseYml() == nil {
+		return nil
+	}
+	var out []Finding
+	hit := func(f string, line int, l string) {
+		t := strings.TrimLeft(l, " \t\r\n\v\f")
+		if t == "" || t[0] == '#' || !plainCMake.MatchString(l) || r.deviated("shipyard-cmake-only", f) {
+			return
+		}
+		out = append(out, Finding{Rule: "shipyard-cmake-used", Path: f, Line: line,
+			Msg: "runs plain cmake/ctest/cpack: " + clip(t, 70) + "; use shipyard-cmake / shipyard-ctest / shipyard-cpack -- the launchers use the pinned cmake product; macOS refuses foreign or too-old cmakes"})
+	}
+	for _, w := range r.Workflows {
+		if !strings.HasSuffix(w.Path, ".yml") {
+			continue
+		}
+		_, jobs := pairs(get(w.Root, "jobs"))
+		for _, job := range jobs {
+			if job.Kind != yaml.MappingNode || offMac(job) {
+				continue
+			}
+			steps := get(job, "steps")
+			if steps == nil || steps.Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, st := range steps.Content {
+				run := get(st, "run")
+				if run == nil || run.Kind != yaml.ScalarNode {
+					continue
+				}
+				first := run.Line
+				if run.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+					first++
+				}
+				for i, l := range strings.Split(run.Value, "\n") {
+					hit(w.Path, first+i, l)
+				}
+			}
+		}
+	}
+	for _, f := range outsideTests(r.sources("*.sh"), false) {
+		for i, l := range strings.Split(string(r.read(f)), "\n") {
+			hit(f, i+1, l)
+		}
+	}
+	return out
+}
+
+// unpinnedFetch is a fetch of whatever release is newest. No alternative spells a form it matches
+// as one run, so a scan of this file is not its own first offender.
+var unpinnedFetch = regexp.MustCompile(strings.Join([]string{
+	`(^|[^A-Za-z0-9_.-])gh[[:space:]]+release[[:space:]]+download([[:space:]]+-|[[:space:]]*$)`,
+	`(^|[^A-Za-z0-9_.-])gh[[:space:]]+release[[:space:]]+view[[:space:]]+(-R|--repo|-[^|;]*[[:space:]](-R|--repo))`,
+	`(curl|wget|shipyard_curl)[[:space:]][^|;]*/releases/lates[t]`,
+	`(^|[^A-Za-z0-9_.-])gh[[:space:]]+api[[:space:]]+[^[:space:]]*/releases/lates[t]`,
+	`((npm|pnpm|yarn|bun)[[:space:]]+(install|i|add|exec|x|dlx)|npx|go[[:space:]]+(install|run|get)|pipx[[:space:]]+(install|run)|cargo[[:space:]]+install|uvx)[[:space:]][^|;]*@lates[t]([^A-Za-z0-9_.-]|$)`,
+	`(FROM|image:|docker[[:space:]]+(pull|run))[[:space:]]+[^[:space:]]+:lates[t]([^A-Za-z0-9_.-]|$)`,
+}, "|"))
+
+// fetchesPinned: what a build or test fetches is pinned in a file Renovate bumps; a fetch of the
+// newest release is a declared unpinned:<path> deviation (check 28).
+func fetchesPinned(r *Repo) []Finding {
+	if r.releaseYml() == nil {
+		return nil
+	}
+	var out []Finding
+	for _, f := range r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt", "*.bats", "Dockerfile*", "*/Dockerfile*") {
+		ls := r.liveLines(f, true)
+		i := firstLine(ls, unpinnedFetch)
+		if i < 0 || r.deviated("unpinned", f) {
+			continue
+		}
+		out = append(out, Finding{Rule: "fetches-pinned", Path: f, Line: i + 1,
+			Msg: "fetches whatever release is newest instead of a pinned version, with no declared unpinned:<path> deviation: " + clip(ls[i], 90) +
+				"; pin the version in a file a Renovate manager tracks and fetch that one, or declare under INGREDIENTS.md's ## Conformance deviations '- unpinned:" + f + ": <why it must be the newest, and when to reconsider>' (see the conventions skill, check 28)"})
+	}
+	return out
+}
+
+var notesBody = regexp.MustCompile(`publish-release.yml|--notes-file|body_path|--generate-notes`)
+
+// notesReachRelease: some workflow gives the release a notes body (check 5, the weak form; check 14
+// wires the shared notes).
+func notesReachRelease(r *Repo) []Finding {
+	if r.releaseYml() == nil || r.ciMentions(notesBody) {
+		return nil
+	}
+	return []Finding{{Rule: "notes-reach-release", Path: ".github/workflows",
+		Msg: "the release publishes no notes body; publish via publish-release.yml@v1, or pass --notes-file / body_path when creating the release"}}
+}
+
+var noUpstreamNotes = regexp.MustCompile(`(?m)No upstream release notes: *[^ \n]`)
+
+// upstreamNotesLinked: a release shipping a new upstream links upstream's own notes, through a
+// committed build/ or scripts/upstream-release-notes-url.sh, or INGREDIENTS.md says why it cannot (check 11).
+func upstreamNotesLinked(r *Repo) []Finding {
+	if r.releaseYml() == nil || noUpstreamNotes.MatchString(r.Ingredients) {
+		return nil
+	}
+	present := ""
+	for _, d := range []string{"build", "scripts"} {
+		f := d + "/upstream-release-notes-url.sh"
+		if r.isTracked(f) {
+			return nil
+		}
+		if present == "" && r.exists(f) {
+			present = f
+		}
+	}
+	if present != "" {
+		return []Finding{{Rule: "upstream-notes-linked", Path: present,
+			Msg: "exists but is not committed -- a .gitignore'd build/ drops it silently, and CI's fresh checkout never sees it; git add -f it (and ignore only build OUTPUT dirs, never build/ itself)"}}
+	}
+	return []Finding{{Rule: "upstream-notes-linked", Path: "INGREDIENTS.md",
+		Msg: "a release shipping a new upstream cannot link upstream's notes: no committed build/upstream-release-notes-url.sh, and INGREDIENTS.md does not say why; add the hook (usually one printf -- see the conventions skill, 'A new upstream links upstream's own notes'), or a line 'No upstream release notes: <reason>' in INGREDIENTS.md"}}
+}
