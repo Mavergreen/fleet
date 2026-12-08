@@ -1,1 +1,1 @@
-mavergreen-fleet check refuses a workflow step that runs release-decision.sh with no GH_TOKEN in its env, since the decision cannot read the published releases without one.
+Fleet's check now refuses a release step that runs the release decision without a GitHub token, which that step needs to read past releases.

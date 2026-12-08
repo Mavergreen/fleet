@@ -1,1 +1,1 @@
-mavergreen-fleet check now holds the Renovate checks: .github/renovate.json is the only Renovate config, restates nothing the shared preset sets, describes every automerge exception, and gives a manager whose pins end in -mavericks.N a versioning that compares N.
+Fleet's check now judges the dependency bot's settings: one location, nothing repeated from the shared preset, every exception explained, and versions that compare their repackage number.

@@ -1,1 +1,1 @@
-mavergreen-fleet check now holds the build checks: scripts and macOS jobs configure, test and package with shipyard-cmake, shipyard-ctest and shipyard-cpack; what a build fetches is pinned; the release gets a notes body; and a new upstream's release links upstream's own notes.
+Fleet's check now requires the pinned build launchers, a fixed version for every download, a notes body on each release, and a link to upstream's own notes.

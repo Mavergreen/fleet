@@ -1,1 +1,1 @@
-mavergreen-fleet check now holds the INGREDIENTS.md checks: the file exists, every ingredient that does not auto-update says it is untrackable, and the "## Versioning" section names a scheme for each product.
+Fleet's check now requires the build-inputs file, a declared versioning scheme, and a stated reason beside every input that cannot update itself.
