@@ -72,7 +72,7 @@ func Rules() []Rule {
 		{"no-system-packager", noSystemPackager},
 		{"toolchain-names", toolchainNames},
 		{"modern-smoke", modernSmoke},
-		{"shipyard-cmake-used", shipyardCMakeUsed},
+		{"launcher-only", launcherOnly},
 		{"fetches-pinned", fetchesPinned},
 		{"notes-reach-release", notesReachRelease},
 		{"upstream-notes-linked", upstreamNotesLinked},

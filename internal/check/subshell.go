@@ -1,6 +1,7 @@
 package check
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -48,6 +49,7 @@ type ssParser struct {
 	cur        int
 	cign       bool
 	aend       int
+	cmd        func(word string, line int)
 }
 
 var (
@@ -751,10 +753,59 @@ func (p *ssParser) redirs() {
 	}
 }
 
+// commandPrefixes run the word after them (and their own flags) as the command.
+var commandPrefixes = map[string]bool{"sudo": true, "doas": true, "env": true, "command": true, "builtin": true, "exec": true,
+	"nice": true, "nohup": true, "xcrun": true, "arch": true, "caffeinate": true, "time": true}
+
+// prefixArgFlags are a prefix's flags whose argument is the next word.
+var prefixArgFlags = map[string]map[string]bool{
+	"sudo":  {"-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true},
+	"doas":  {"-u": true, "-C": true},
+	"env":   {"-u": true, "-C": true, "-S": true, "-P": true},
+	"nice":  {"-n": true},
+	"xcrun": {"-sdk": true, "--sdk": true, "-toolchain": true, "--toolchain": true},
+	"arch":  {"-arch": true, "-e": true},
+}
+
+var shellAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?\+?=`)
+
+// commandWord is a word as the shell runs it: quotes and backslashes gone, a variable or substitution unknown.
+func commandWord(w string) (string, bool) {
+	if strings.ContainsAny(w, "$`") {
+		return "", false
+	}
+	return strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(w), true
+}
+
 func (p *ssParser) simple() int {
+	at, prefix, skip := true, "", false
 	for {
 		p.nextToken()
 		if p.TT == "W" {
+			if skip {
+				skip = false
+				continue
+			}
+			if at && p.cmd != nil {
+				w, known := commandWord(p.TV)
+				switch {
+				case prefix == "" && shellAssign.MatchString(p.TV):
+				case prefix != "" && (strings.HasPrefix(w, "-") || shellAssign.MatchString(p.TV)):
+					if (prefix == "command" && (w == "-v" || w == "-V")) || (prefix == "xcrun" && (w == "-f" || w == "--find")) {
+						at = false
+					}
+					skip = prefixArgFlags[prefix][w]
+				case !known:
+					at = false
+				default:
+					p.cmd(w, p.TL)
+					if commandPrefixes[path.Base(w)] {
+						prefix = path.Base(w)
+					} else {
+						at = false
+					}
+				}
+			}
 			continue
 		}
 		if p.isRedir() {
@@ -963,4 +1014,29 @@ func (p *ssParser) parseCommand() int {
 	}
 	p.unget()
 	return p.simple()
+}
+
+type commandHit struct {
+	word string
+	line int
+}
+
+// commandWords lists the words a script runs at command position, with their lines; ok is false
+// when the script does not parse.
+func commandWords(raw []string) (hits []commandHit, ok bool) {
+	if len(raw) == 0 {
+		return nil, true
+	}
+	p := &ssParser{raw: raw, n: len(raw), P: 1, LINE: 1, S: strings.Join(raw, "\n") + "\n"}
+	p.L = len(p.S)
+	p.nodes = []ssNode{{}}
+	p.cmd = func(w string, l int) { hits = append(hits, commandHit{w, l}) }
+	p.parseList("top", 0, false)
+	if !p.abort {
+		p.nextToken()
+		if p.TT != "EOF" {
+			p.die("unexpected '" + p.TV + "'")
+		}
+	}
+	return hits, !p.abort
 }
