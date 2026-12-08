@@ -84,6 +84,8 @@ func Rules() []Rule {
 		{"comments-cite", commentsCite},
 		{"host-tools", hostTools},
 		{"shell-portability", shellPortability},
+		{"registry-unique", registryUnique},
+		{"registry-no-new-cross", registryNoNewCross},
 		{"notes-unreleased", notesUnreleased},
 		{"notes-shipped", notesShipped},
 		{"sdk-names", sdkNames},
