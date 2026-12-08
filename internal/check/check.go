@@ -59,6 +59,7 @@ func Rules() []Rule {
 		{"macos-needs-linux-first", macosNeedsLinuxFirst},
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
+		{"decision-token", decisionToken},
 		{"signing-scanned", signingScanned},
 		{"notes-shared", notesShared},
 		{"ci-calls-gate", ciCallsGate},
