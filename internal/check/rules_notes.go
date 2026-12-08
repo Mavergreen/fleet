@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -62,13 +63,21 @@ func notesUnreleased(r *Repo) []Finding {
 	return out
 }
 
-// notesShipped warns when next/ still holds entries the newest tag already shipped, so next/ is pruned
-// rather than growing forever. It never fails a check.
+// Shipped entries stay in next/ until there are too many or they are too old to be worth keeping.
+const (
+	shippedMax     = 20
+	shippedMaxDays = 90
+)
+
+// notesShipped warns when next/ holds more than shippedMax entries the newest tag already shipped, or any
+// added more than shippedMaxDays before HEAD. It never fails a check.
 func notesShipped(r *Repo) []Finding {
 	tag := r.gitLines("describe", "--tags", "--abbrev=0", "HEAD")
-	if len(tag) != 1 {
+	head := r.gitLines("log", "-1", "--format=%at", "HEAD")
+	if len(tag) != 1 || len(head) != 1 {
 		return nil
 	}
+	now, _ := strconv.ParseInt(head[0], 10, 64)
 	var out []Finding
 	nexts := map[string]bool{}
 	for _, f := range r.Tracked {
@@ -82,22 +91,32 @@ func notesShipped(r *Repo) []Finding {
 	}
 	sort.Strings(names)
 	for _, n := range names {
+		added := map[string]int64{}
+		var when int64
+		for _, l := range r.gitLines("log", "--diff-filter=A", "--format=@%at", "--name-only", "--", n+"/") {
+			if strings.HasPrefix(l, "@") {
+				when, _ = strconv.ParseInt(l[1:], 10, 64)
+			} else if _, seen := added[l]; !seen && l != "" {
+				added[l] = when
+			}
+		}
 		shipped := r.gitLines("ls-tree", "-r", "--name-only", "refs/tags/"+tag[0], "--", n+"/")
 		var still []string
+		old := false
 		for _, s := range shipped {
-			for _, f := range r.Tracked {
-				if f == s {
-					still = append(still, strings.TrimPrefix(s, n+"/"))
-					break
+			if r.isTracked(s) {
+				still = append(still, strings.TrimPrefix(s, n+"/"))
+				if t, ok := added[s]; ok && now-t > shippedMaxDays*86400 {
+					old = true
 				}
 			}
 		}
-		if len(still) == 0 {
+		if len(still) <= shippedMax && !old {
 			continue
 		}
 		out = append(out, Finding{Rule: "notes-shipped", Path: n, Warn: true, Msg: fmt.Sprintf(
-			"%d entries %s or earlier shipped are still here (%s); git rm them, since a release ships only the entries added after the previous tag",
-			len(still), tag[0], strings.Join(still, ", "))})
+			"%d entries %s or earlier shipped are still here (%s), more than %d or some added over %d days ago; prune shipped entries: git rm them",
+			len(still), tag[0], strings.Join(still, ", "), shippedMax, shippedMaxDays)})
 	}
 	return out
 }

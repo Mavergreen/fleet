@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -159,7 +160,11 @@ func TestCheckShipyard(t *testing.T) {
 
 // A warning is printed, says so, and leaves the exit code alone.
 func TestCheckWarningExitsZero(t *testing.T) {
-	dir := checkTree(t, map[string]string{"release-notes/next/changes/a": "First.\n"})
+	entries := map[string]string{}
+	for i := 0; i < 21; i++ {
+		entries["release-notes/next/changes/e"+strconv.Itoa(i)] = "An entry.\n"
+	}
+	dir := checkTree(t, entries)
 	git(t, dir, "tag", "v1.0.1")
 	e, out, _ := testEnv()
 	if got := Run([]string{"check", dir}, e); got != 0 {

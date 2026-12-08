@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -82,27 +83,43 @@ func TestRuleNotesUnreleasedNeedsTags(t *testing.T) {
 }
 
 func TestRuleNotesShipped(t *testing.T) {
-	dir, git := gitRepo(t, map[string]string{
-		"release-notes/next/changes/a": "First.\n",
-		"release-notes/next/kind":      "minor\n",
-	})
+	const day = 86400
+	t0 := 1796000000
+	at := func(sec int) string { return "--date=@" + strconv.Itoa(sec) }
+	files := map[string]string{"release-notes/next/kind": "minor\n"}
+	for i := 0; i < shippedMax-1; i++ {
+		files["release-notes/next/changes/e"+strconv.Itoa(i)] = "An entry.\n"
+	}
+	dir, git := gitRepo(t, files)
+	git("commit", "-q", "--amend", "--no-edit", at(t0))
 	wantNone(t, "nothing released yet", notesShipped(load(t, dir)))
 	git("tag", "v1.1.0")
-	write(t, dir, "release-notes/next/changes/b", "Second.\n")
+	write(t, dir, "release-notes/next/changes/new", "Not shipped.\n")
 	git("add", "-A")
-	git("commit", "-qm", "b")
+	git("commit", "-qm", "new", at(t0+shippedMaxDays*day))
+	wantNone(t, "twenty shipped entries, none over ninety days old", notesShipped(load(t, dir)))
+
+	git("commit", "-q", "--allow-empty", "-m", "later", at(t0+shippedMaxDays*day+1))
 	fs := notesShipped(load(t, dir))
-	wantFinding(t, "entries v1.1.0 shipped", fs, "notes-shipped", "2 entries v1.1.0 or earlier shipped")
-	if len(fs) != 1 || !fs[0].Warn || fs[0].Path != "release-notes/next" {
-		t.Fatalf("want one warning on release-notes/next, got %v", fs)
-	}
-	if strings.Contains(fs[0].Msg, "changes/b") {
-		t.Errorf("an entry not yet shipped is not named: %s", fs[0])
+	wantFinding(t, "an entry over ninety days old", fs, "notes-shipped", "20 entries v1.1.0 or earlier shipped")
+	wantFinding(t, "the fix", fs, "notes-shipped", "prune shipped entries: git rm them")
+	if len(fs) != 1 || !fs[0].Warn || fs[0].Path != "release-notes/next" || strings.Contains(fs[0].Msg, "changes/new") {
+		t.Fatalf("want one warning on release-notes/next that names only shipped entries, got %v", fs)
 	}
 	if !strings.Contains(fs[0].String(), "notes-shipped: warning: ") {
 		t.Errorf("a warning says so: %s", fs[0])
 	}
-	git("rm", "-q", "release-notes/next/changes/a", "release-notes/next/kind")
+
+	dir, git = gitRepo(t, files)
+	write(t, dir, "release-notes/next/changes/more", "One more.\n")
+	git("add", "-A")
+	git("commit", "-qm", "more")
+	git("tag", "v1.2.0")
+	wantFinding(t, "twenty-one shipped entries", notesShipped(load(t, dir)), "notes-shipped", "21 entries v1.2.0 or earlier shipped")
+	git("rm", "-q", "-r", "release-notes/next/changes")
 	git("commit", "-qm", "prune")
+	wantNone(t, "pruned to one shipped entry", notesShipped(load(t, dir)))
+	git("rm", "-q", "-r", "release-notes/next")
+	git("commit", "-qm", "prune the rest")
 	wantNone(t, "pruned", notesShipped(load(t, dir)))
 }

@@ -1,0 +1,1 @@
+Fleet's check now warns about shipped release-note entries only past 20 of them or 90 days, since they stay in next/ until then.
