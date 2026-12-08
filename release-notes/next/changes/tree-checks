@@ -1,0 +1,1 @@
+mavergreen-fleet check now holds the checks on what a repo tracks: VERSION stays uncommitted and the upstream version has a source, the retired lines/ directory stays gone, build output and per-developer files stay ignored, nothing reads the CMake user package registry, and work-tracking files stay out of git.

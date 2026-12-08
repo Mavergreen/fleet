@@ -110,3 +110,25 @@ func repoName(root string) string {
 	u := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(string(out)), "/"), ".git")
 	return u[strings.LastIndexAny(u, "/:")+1:]
 }
+
+// own is the tracked files outside every tree INGREDIENTS.md declares vendored ("- vendored:<path>: ..."),
+// as shipyard's lib/vendored.sh filters them: a vendored upstream tree is not the repo's own to judge.
+func (r *Repo) own() []string {
+	var vendored []string
+	for _, d := range r.Deviations() {
+		if d.Check == "vendored" {
+			vendored = append(vendored, strings.TrimSuffix(d.Glob, "/"))
+		}
+	}
+	var out []string
+next:
+	for _, f := range r.Tracked {
+		for _, v := range vendored {
+			if f == v || strings.HasPrefix(f, v+"/") {
+				continue next
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}

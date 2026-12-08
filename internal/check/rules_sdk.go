@@ -17,24 +17,9 @@ var oldSdkName = regexp.MustCompile(`(mavergreen/|longboat\.|requires[ =]+|insta
 // sdkNames refuses the retired glued SDK names (sdk109, sdk113) outside release-notes/: the SDKs
 // install as sdk10-9 and sdk11-3, and a path to the old name finds nothing on a fresh host.
 func sdkNames(r *Repo) []Finding {
-	var vendored []string
-	for _, d := range r.Deviations() {
-		if d.Check == "vendored" {
-			vendored = append(vendored, strings.TrimSuffix(d.Glob, "/"))
-		}
-	}
 	var out []Finding
-	for _, f := range r.Tracked {
+	for _, f := range r.own() {
 		if strings.HasPrefix(f, "release-notes/") || r.excused("sdk-names", f) {
-			continue
-		}
-		skip := false
-		for _, v := range vendored {
-			if f == v || strings.HasPrefix(f, v+"/") {
-				skip = true
-			}
-		}
-		if skip {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))

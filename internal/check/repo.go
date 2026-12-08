@@ -31,6 +31,8 @@ type Repo struct {
 	Renovate     []byte
 	RenovatePath string
 	Tracked      []string
+	// InGit is whether Root is a git checkout, so Tracked is git's list and git can be asked.
+	InGit bool
 	// Name is the repo's name, for shipyard's conventions-grandfathered lines.
 	Name string
 	// Grandfathered holds shipyard's conventions-grandfathered lines, when the caller passes them.
@@ -56,7 +58,7 @@ func Load(dir string) (*Repo, []Finding, error) {
 	r := &Repo{Root: abs}
 	var findings []Finding
 	files, inGit := tracked(abs)
-	r.Tracked = files
+	r.Tracked, r.InGit = files, inGit
 	var paths []string
 	if inGit {
 		for _, f := range files {
