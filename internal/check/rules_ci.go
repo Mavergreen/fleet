@@ -198,7 +198,8 @@ func ciCallsGate(r *Repo) []Finding {
 	return out
 }
 
-// ownSources is the tracked shell, workflow and CMake files outside tests/ and vendored trees, with
+// ownSources is the tracked shell, workflow and CMake files (the root CMakeLists.txt, as git ls-files
+// reads the pathspec) outside tests/ and vendored trees, with
 // their non-comment lines: the files check 21 reads for a pkg build.
 func (r *Repo) ownSources() (names []string, live map[string][]string) {
 	var vendored []string
@@ -211,7 +212,7 @@ func (r *Repo) ownSources() (names []string, live map[string][]string) {
 	for _, f := range r.Tracked {
 		base := path.Base(f)
 		if !(strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml") ||
-			strings.HasSuffix(base, ".cmake") || base == "CMakeLists.txt") {
+			strings.HasSuffix(base, ".cmake") || f == "CMakeLists.txt") {
 			continue
 		}
 		if strings.HasPrefix(f, "tests/") || strings.HasPrefix(f, "test/") {
@@ -253,14 +254,12 @@ func anyLine(ls []string, re *regexp.Regexp) bool {
 
 const releaseKey = ".github/workflows/release.yml"
 
-// pkgConformance: a repo that builds a .pkg runs check-artifact-conformance.sh, and one declared a
-// pkg-builder-library publishes no pkg (check 21).
-func pkgConformance(r *Repo) []Finding {
-	if r.releaseYml() == nil {
-		return nil
-	}
+// pkgBuild says what builds a .pkg here ("" when nothing does), whether the repo publishes it, and
+// why a declared pkg-builder-library is refused ("" when it stands or none is declared): the facts
+// checks 21, 23, 24 and 29 share.
+func (r *Repo) pkgBuild() (builds string, publishes bool, libWhy string) {
 	names, live := r.ownSources()
-	builds, stv := "", ""
+	stv := ""
 	for _, f := range names {
 		if anyLine(live[f], buildsPkg) {
 			builds = f
@@ -277,55 +276,62 @@ func pkgConformance(r *Repo) []Finding {
 		builds = "a signing workflow"
 	}
 	if builds == "" {
+		return "", false, ""
+	}
+	if !r.deviated("pkg-builder-library", releaseKey) {
+		return builds, true, ""
+	}
+	if r.ciMentions(namesPkg) {
+		libWhy = "a workflow names a .pkg"
+	}
+	if r.ciMentions(signsAppcast) {
+		libWhy = "a workflow signs an appcast"
+	}
+	set := map[string]bool{}
+	for _, f := range names {
+		if anyLine(live[f], buildsPkg) || anyLine(live[f], stevedorePkg) {
+			set[f] = true
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		var bases []string
+		for f := range set {
+			bases = append(bases, path.Base(f))
+		}
+		for _, f := range names {
+			if set[f] {
+				continue
+			}
+			text := strings.Join(live[f], "\n")
+			for _, b := range bases {
+				if strings.Contains(text, b) {
+					set[f], grew = true, true
+					break
+				}
+			}
+		}
+	}
+	for _, f := range names {
+		if set[f] && strings.HasPrefix(f, ".github/workflows/") {
+			libWhy = f + " builds a pkg or runs a script that does"
+			break
+		}
+	}
+	return builds, libWhy != "", libWhy
+}
+
+// pkgConformance: a repo that builds a .pkg runs check-artifact-conformance.sh, and one declared a
+// pkg-builder-library publishes no pkg (check 21).
+func pkgConformance(r *Repo) []Finding {
+	if r.releaseYml() == nil {
 		return nil
 	}
+	builds, publishes, libWhy := r.pkgBuild()
 	var out []Finding
-	publishes := true
-	if r.deviated("pkg-builder-library", releaseKey) {
-		why := ""
-		if r.ciMentions(namesPkg) {
-			why = "a workflow names a .pkg"
-		}
-		if r.ciMentions(signsAppcast) {
-			why = "a workflow signs an appcast"
-		}
-		set := map[string]bool{}
-		for _, f := range names {
-			if anyLine(live[f], buildsPkg) || anyLine(live[f], stevedorePkg) {
-				set[f] = true
-			}
-		}
-		for grew := true; grew; {
-			grew = false
-			var bases []string
-			for f := range set {
-				bases = append(bases, path.Base(f))
-			}
-			for _, f := range names {
-				if set[f] {
-					continue
-				}
-				text := strings.Join(live[f], "\n")
-				for _, b := range bases {
-					if strings.Contains(text, b) {
-						set[f], grew = true, true
-						break
-					}
-				}
-			}
-		}
-		for _, f := range names {
-			if set[f] && strings.HasPrefix(f, ".github/workflows/") {
-				why = f + " builds a pkg or runs a script that does"
-				break
-			}
-		}
-		if why != "" {
-			out = append(out, Finding{Rule: "pkg-conformance", Path: "INGREDIENTS.md",
-				Msg: "pkg-builder-library is declared, but " + why + " -- this repo publishes a pkg, and is judged as one; remove the pkg-builder-library deviation from INGREDIENTS.md, or move the pkg build and its publishing to the repo that releases the pkg"})
-		} else {
-			publishes = false
-		}
+	if libWhy != "" {
+		out = append(out, Finding{Rule: "pkg-conformance", Path: "INGREDIENTS.md",
+			Msg: "pkg-builder-library is declared, but " + libWhy + " -- this repo publishes a pkg, and is judged as one; remove the pkg-builder-library deviation from INGREDIENTS.md, or move the pkg build and its publishing to the repo that releases the pkg"})
 	}
 	if publishes && !r.ciMentions(runsConformity) && !r.deviated("artifact-conformance", releaseKey) {
 		out = append(out, Finding{Rule: "pkg-conformance", Path: ".github/workflows",

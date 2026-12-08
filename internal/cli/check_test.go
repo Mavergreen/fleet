@@ -57,6 +57,9 @@ func TestCheckExitCodes(t *testing.T) {
 		{[]string{"check", "--rule", "no-such-rule", clean}, 2},
 		{[]string{"check", "--grandfathered", filepath.Join(clean, "absent"), clean}, 2},
 		{[]string{"check", clean, "--grandfathered"}, 2},
+		{[]string{"check", "--shipyard", filepath.Join(clean, "absent"), clean}, 2},
+		{[]string{"check", "--shipyard", filepath.Join(clean, "UPSTREAM_VERSION"), clean}, 2},
+		{[]string{"check", clean, "--shipyard"}, 2},
 	} {
 		e, _, _ := testEnv()
 		if got := Run(c.args, e); got != c.want {
@@ -108,6 +111,49 @@ func TestCheckGrandfathered(t *testing.T) {
 	e, out, _ := testEnv()
 	if got := Run([]string{"check", "--rule", "macos-runner-declared", "--grandfathered", gf, mac}, e); got != 0 {
 		t.Errorf("a grandfathered line excuses the job: exit %d\n%s", got, out)
+	}
+}
+
+// --shipyard, else $SHIPYARD_SCRIPTS, names the shipyard whose msc.sh template a repo's copy must equal.
+func TestCheckShipyard(t *testing.T) {
+	product := checkTree(t, map[string]string{".github/workflows/release.yml": "on: push\n", "build/msc.sh": "canonical\n"})
+	same := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(same, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for dir, body := range map[string]string{same: "canonical\n", other: "changed\n"} {
+		if err := os.WriteFile(filepath.Join(dir, "templates", "msc.sh"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		what, flag, env string
+		want            int
+	}{
+		{"--shipyard, equal", same, "", 0},
+		{"--shipyard, differing", other, "", 1},
+		{"$SHIPYARD_SCRIPTS, equal", "", same, 0},
+		{"$SHIPYARD_SCRIPTS, differing", "", other, 1},
+		{"--shipyard wins over $SHIPYARD_SCRIPTS", same, other, 0},
+	} {
+		e, out, _ := testEnv()
+		e.Getenv = func(k string) string {
+			if k == "SHIPYARD_SCRIPTS" {
+				return c.env
+			}
+			return ""
+		}
+		args := []string{"check", "--rule", "msc-canonical"}
+		if c.flag != "" {
+			args = append(args, "--shipyard", c.flag)
+		}
+		if got := Run(append(args, product), e); got != c.want {
+			t.Errorf("%s: exit %d, want %d\n%s", c.what, got, c.want, out)
+		}
 	}
 }
 

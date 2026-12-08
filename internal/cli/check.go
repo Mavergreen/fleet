@@ -4,18 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/Mavergreen/fleet/internal/check"
+	"github.com/Mavergreen/fleet/internal/shipyard"
 )
 
-const checkArgs = "check [--rule NAME]... [--grandfathered FILE] [DIR]"
+const checkArgs = "check [--rule NAME]... [--grandfathered FILE] [--shipyard DIR] [DIR]"
 
 func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 	usage := func() int { fmt.Fprintf(e.Stderr, "%s%s\n", usagePrefix, checkArgs); return 2 }
 	var only, dirs []string
-	grandfathered := ""
+	grandfathered, shipyardDir := "", ""
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--shipyard" {
+			if i+1 == len(args) {
+				return usage()
+			}
+			i++
+			shipyardDir = args[i]
+			continue
+		}
 		if args[i] == "--grandfathered" {
 			if i+1 == len(args) {
 				return usage()
@@ -55,6 +65,18 @@ func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 			fmt.Fprintf(e.Stderr, "mavergreen-fleet check: %v\n", err)
 			return 2
 		}
+	}
+	if shipyardDir != "" {
+		if fi, err := os.Stat(shipyardDir); err != nil || !fi.IsDir() {
+			fmt.Fprintf(e.Stderr, "mavergreen-fleet check: --shipyard %s is not a directory\n", shipyardDir)
+			return 2
+		}
+		r.Shipyard = shipyardDir
+	} else if d, err := shipyard.Scripts(e.Getenv, func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.IsDir()
+	}); err == nil {
+		r.Shipyard = d
 	}
 	if len(only) > 0 && !contains(only, "workflow-parses") {
 		fs = nil

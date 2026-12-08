@@ -37,6 +37,9 @@ type Repo struct {
 	Name string
 	// Grandfathered holds shipyard's conventions-grandfathered lines, when the caller passes them.
 	Grandfathered []string
+	// Shipyard is shipyard's scripts directory, for its msc.sh template and product-names registry;
+	// "" when none was found.
+	Shipyard string
 }
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}
