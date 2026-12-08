@@ -1,6 +1,7 @@
 package check
 
 import (
+	"path"
 	"regexp"
 	"strings"
 
@@ -39,18 +40,39 @@ func offMac(job *yaml.Node) bool {
 // shipyardCMakeUsed: configure, test and package with shipyard-cmake, shipyard-ctest and
 // shipyard-cpack, in shell scripts outside tests/ and in the run: steps of every job that may run on
 // macOS, where the launchers pick the pinned cmake (check 18).
-func shipyardCMakeUsed(r *Repo) []Finding {
+func launcherOnly(r *Repo) []Finding {
 	if r.releaseYml() == nil {
 		return nil
 	}
 	var out []Finding
-	hit := func(f string, line int, l string) {
-		t := strings.TrimLeft(l, " \t\r\n\v\f")
-		if t == "" || t[0] == '#' || !plainCMake.MatchString(l) || r.deviated("shipyard-cmake-only", f) {
+	unit := func(f string, first int, text string) {
+		if r.deviated("shipyard-cmake-only", f) {
 			return
 		}
-		out = append(out, Finding{Rule: "shipyard-cmake-used", Path: f, Line: line,
-			Msg: "runs plain cmake/ctest/cpack: " + clip(t, 70) + "; use shipyard-cmake / shipyard-ctest / shipyard-cpack -- the launchers use the pinned cmake product; macOS refuses foreign or too-old cmakes"})
+		lines := strings.Split(text, "\n")
+		report := func(i int) {
+			out = append(out, Finding{Rule: "launcher-only", Path: f, Line: first + i,
+				Msg: "runs plain cmake/ctest/cpack: " + clip(strings.TrimSpace(lines[i]), 70) + "; use shipyard-cmake / shipyard-ctest / shipyard-cpack -- the launchers use the pinned cmake product; macOS refuses foreign or too-old cmakes"})
+		}
+		words, ok := commandWords(lines)
+		if !ok {
+			for i, l := range lines {
+				if t := strings.TrimLeft(l, " \t\r\n\v\f"); t != "" && t[0] != '#' && plainCMake.MatchString(l) {
+					report(i)
+				}
+			}
+			return
+		}
+		last := -1
+		for _, w := range words {
+			switch path.Base(w.word) {
+			case "cmake", "ctest", "cpack":
+				if w.line-1 != last {
+					report(w.line - 1)
+					last = w.line - 1
+				}
+			}
+		}
 	}
 	for _, w := range r.Workflows {
 		if !strings.HasSuffix(w.Path, ".yml") {
@@ -74,16 +96,12 @@ func shipyardCMakeUsed(r *Repo) []Finding {
 				if run.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
 					first++
 				}
-				for i, l := range strings.Split(run.Value, "\n") {
-					hit(w.Path, first+i, l)
-				}
+				unit(w.Path, first, run.Value)
 			}
 		}
 	}
 	for _, f := range outsideTests(r.sources("*.sh"), false) {
-		for i, l := range strings.Split(string(r.read(f)), "\n") {
-			hit(f, i+1, l)
-		}
+		unit(f, 1, string(r.read(f)))
 	}
 	return out
 }

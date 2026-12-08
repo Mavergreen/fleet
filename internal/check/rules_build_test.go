@@ -2,44 +2,60 @@ package check
 
 import "testing"
 
-func TestRuleShipyardCMakeUsed(t *testing.T) {
-	sh := func(body string) []Finding { return shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, "build/b.sh", body)) }
+func TestRuleLauncherOnly(t *testing.T) {
+	sh := func(body string) []Finding { return launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", body)) }
 	fs := sh("#!/bin/sh\nset -e\ncmake -S . -B b\n")
-	wantFinding(t, "plain cmake", fs, "shipyard-cmake-used", "runs plain cmake/ctest/cpack: cmake -S . -B b")
+	wantFinding(t, "plain cmake", fs, "launcher-only", "runs plain cmake/ctest/cpack: cmake -S . -B b")
 	if len(fs) != 1 || fs[0].Line != 3 || fs[0].Path != "build/b.sh" {
 		t.Errorf("plain cmake: want one finding at build/b.sh:3, got %v", fs)
 	}
 	for _, l := range []string{"x && ctest --test-dir b", "if true; then cpack -G TGZ; fi", "v=$(cmake --version)", "exec cmake .", "  cmake", "do cmake .", "for d in a b; do cmake $d; done"} {
-		wantFinding(t, l, sh(l+"\n"), "shipyard-cmake-used", "runs plain")
+		wantFinding(t, l, sh(l+"\n"), "launcher-only", "runs plain")
 	}
 	for _, l := range []string{"# cmake -S .", "  # x; cmake -S .", "shipyard-cmake -S .", `echo "not built (cmake --build b)"`, "mycmake -S .", "cmake-gui", "cmake_minimum_required(VERSION 3.20)"} {
 		wantNone(t, l, sh(l+"\n"))
 	}
-	wantNone(t, "tests/", shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, "tests/b.sh", "cmake .\n")))
-	fs = shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, "test/b.sh", "cmake .\n"))
+	for _, l := range []string{"(cmake -S . -B x)", "/usr/local/bin/cmake .", "sudo cmake --install b", "env FOO=1 cmake .", "command cmake .",
+		"xcrun cmake .", "time cmake .", "nice -n 5 ctest", "sudo -u build cmake .", "xcrun --sdk macosx cmake .", "X=1 cmake .", "'cmake' .", "a | cpack", "f() { cmake .; }"} {
+		wantFinding(t, l, sh(l+"\n"), "launcher-only", "runs plain")
+	}
+	for _, l := range []string{`echo "to rebuild: cmake -S . -B b; cmake --build b"`, "cat <<EOF\ncmake -S . -B b\nEOF", "\"$CMAKE\" .", "command -v cmake",
+		"xcrun -f cmake", "\"$PREFIX/bin/cmake\" .", "shipyard-cmake --preset x", "echo cmake", "# cmake .", "x=cmake", "which cmake"} {
+		wantNone(t, l, sh(l+"\n"))
+	}
+	fs = sh("cmake . && cmake --build b\n")
+	if len(fs) != 1 {
+		t.Errorf("two calls on one line: want one finding, got %v", fs)
+	}
+	fs = sh("echo \"unterminated\ncmake .\n")
+	if len(fs) != 1 || fs[0].Line != 2 {
+		t.Errorf("a script that does not parse falls back to the line matcher: want one finding at line 2, got %v", fs)
+	}
+	wantNone(t, "tests/", launcherOnly(pkgRepo(t, ciOK, versioned, "tests/b.sh", "cmake .\n")))
+	fs = launcherOnly(pkgRepo(t, ciOK, versioned, "test/b.sh", "cmake .\n"))
 	if len(fs) != 1 || fs[0].Path != "test/b.sh" {
 		t.Errorf("test/ is read: want one finding at test/b.sh, got %v", fs)
 	}
-	wantNone(t, "declared", shipyardCMakeUsed(pkgRepo(t, ciOK, devs("shipyard-cmake-only:build/*: a reason"), "build/b.sh", "cmake .\n")))
-	wantNone(t, "a .cmake file is not a script", shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, "build/b.cmake", "cmake .\n")))
+	wantNone(t, "declared", launcherOnly(pkgRepo(t, ciOK, devs("shipyard-cmake-only:build/*: a reason"), "build/b.sh", "cmake .\n")))
+	wantNone(t, "a .cmake file is not a script", launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.cmake", "cmake .\n")))
 
 	job := func(runsOn, run string) string {
 		return "on: push\njobs:\n  j:\n" + runsOn + "    steps:\n      - run: |\n          true\n          " + run + "\n"
 	}
-	fs = shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job("    runs-on: macos-15\n", "cmake -S .")))
+	fs = launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job("    runs-on: macos-15\n", "cmake -S .")))
 	if len(fs) != 1 || fs[0].Line != 8 || fs[0].Path != ".github/workflows/b.yml" {
 		t.Errorf("a macOS job: want one finding at line 8, got %v", fs)
 	}
 	for _, ro := range []string{"", "    runs-on: ${{ matrix.os }}\n", "    runs-on: [self-hosted, macOS]\n", "    runs-on:\n      group: big\n", "    runs-on: []\n", "    runs-on: 12\n"} {
-		wantFinding(t, "runs-on "+ro, shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job(ro, "cmake -S ."))), "shipyard-cmake-used", "runs plain")
+		wantFinding(t, "runs-on "+ro, launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job(ro, "cmake -S ."))), "launcher-only", "runs plain")
 	}
 	for _, ro := range []string{"    runs-on: ubuntu-latest\n", "    runs-on: [self-hosted, linux]\n"} {
-		wantNone(t, "runs-on "+ro, shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job(ro, "cmake -S ."))))
+		wantNone(t, "runs-on "+ro, launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job(ro, "cmake -S ."))))
 	}
-	wantNone(t, "a .yaml workflow is not read", shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yaml", job("", "cmake -S ."))))
-	wantNone(t, "a run: that is no string", shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: true\n")))
-	wantNone(t, "a with: input is not a run:", shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - with:\n          script: cmake .\n")))
-	fs = shipyardCMakeUsed(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: cmake .\n"))
+	wantNone(t, "a .yaml workflow is not read", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yaml", job("", "cmake -S ."))))
+	wantNone(t, "a run: that is no string", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: true\n")))
+	wantNone(t, "a with: input is not a run:", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - with:\n          script: cmake .\n")))
+	fs = launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: cmake .\n"))
 	if len(fs) != 1 || fs[0].Line != 5 {
 		t.Errorf("a one-line run:: want one finding at line 5, got %v", fs)
 	}
@@ -116,7 +132,7 @@ func TestRuleUpstreamNotesLinked(t *testing.T) {
 
 func TestBuildRulesNeedARelease(t *testing.T) {
 	r := repo(t, map[string]string{"build/b.sh": "cmake .\ngh release download -R o/r\n"})
-	for _, f := range []func(*Repo) []Finding{shipyardCMakeUsed, fetchesPinned, notesReachRelease, upstreamNotesLinked} {
+	for _, f := range []func(*Repo) []Finding{launcherOnly, fetchesPinned, notesReachRelease, upstreamNotesLinked} {
 		wantNone(t, "no release.yml", f(r))
 	}
 }

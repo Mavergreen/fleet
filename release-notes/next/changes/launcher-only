@@ -1,0 +1,1 @@
+Fleet's check now parses a script's commands to find plain cmake, ctest and cpack, even after sudo or in a subshell, and ignores quoted mentions.
