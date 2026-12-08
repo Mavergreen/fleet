@@ -70,6 +70,16 @@ func TestVersionDerived(t *testing.T) {
 			t.Errorf("%s: want %q, got %v", name, c.says, fs)
 		}
 	}
+	decision := rel(t, "          V=\"$(sh \"$SHIPYARD_SCRIPTS/release-version.sh\" --product widget)\"\n",
+		"          sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product widget >> \"$GITHUB_OUTPUT\"\n")
+	if fs := versionDerived(decision); len(fs) != 0 {
+		t.Errorf("release-decision.sh derives the version through release-version.sh: %v", fs)
+	}
+	other := rel(t, "          V=\"$(sh \"$SHIPYARD_SCRIPTS/release-version.sh\" --product widget)\"\n",
+		"          sh \"$SHIPYARD_SCRIPTS/check-release-decision.sh\"\n")
+	if fs := versionDerived(other); !strings.Contains(msgs(fs), "never calls release-version.sh") {
+		t.Errorf("a script whose name only ends in release-decision.sh derives nothing: %v", fs)
+	}
 	if fs := versionDerived(rel(t, "", "      # sh \"$SHIPYARD_SCRIPTS/resolve-version.sh\" is retired\n")); len(fs) != 0 {
 		t.Errorf("a comment naming resolve-version.sh: %v", fs)
 	}

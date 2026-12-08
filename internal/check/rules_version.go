@@ -36,12 +36,12 @@ func allRuns(w *Workflow) string {
 }
 
 var (
-	callsRV     = regexp.MustCompile(`(^|[^-[:alnum:]_])release-version\.sh`)
+	callsRV     = regexp.MustCompile(`(^|[^-[:alnum:]_])release-(version|decision)\.sh`)
 	retiredVers = []string{"resolve-version", "self-upstream-version", "shipyard-version", "version"}
 )
 
-// versionDerived: release.yml derives its version with release-version.sh and no other deriver
-// (shipyard's check 40b).
+// versionDerived: release.yml derives its version with release-version.sh, directly or through
+// release-decision.sh, and no other deriver (shipyard's check 40b).
 func versionDerived(r *Repo) []Finding {
 	w := r.releaseYml()
 	if w == nil {
@@ -59,7 +59,7 @@ func versionDerived(r *Repo) []Finding {
 		}
 	}
 	if !callsRV.MatchString(runs) {
-		bad("release.yml never calls release-version.sh")
+		bad("release.yml never calls release-version.sh (nor release-decision.sh, which calls it)")
 	}
 	return out
 }
