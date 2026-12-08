@@ -1,1 +1,1 @@
-mavergreen-fleet check now judges signing, release-notes wiring, the source-tree assertion and pkg conformance, as the family conventions check did.
+mavergreen-fleet check now judges signing, release-notes wiring, the source-tree assertion and the installer package checks, as the family conventions check did.
