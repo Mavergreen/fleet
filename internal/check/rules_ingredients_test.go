@@ -21,6 +21,8 @@ func TestRuleIngredientRowsTracked(t *testing.T) {
 		"INGREDIENTS.md": table + "| zlib | `pins/zlib` | ✅ | rebuild |\n| CA bundle | `vendor/cacert.pem` | ❌ | watched path |\n"}))
 	wantFinding(t, "a bare ❌", fs, "ingredient-rows-tracked", "marks an ingredient as not auto-updating: | CA bundle")
 	wantFinding(t, "the fix", fs, "ingredient-rows-tracked", "wire a Renovate customManager")
+	wantFinding(t, "❌ untracked", ingredientRowsTracked(repo(t, map[string]string{
+		"INGREDIENTS.md": table + "| Swift | `build.sh` | ❌ untracked | manual |\n"})), "ingredient-rows-tracked", "customManager")
 	if len(fs) != 1 || fs[0].Line != 4 {
 		t.Errorf("want one finding at line 4, got %+v", fs)
 	}

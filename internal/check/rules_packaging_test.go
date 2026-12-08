@@ -1,6 +1,7 @@
 package check
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,9 @@ func TestRuleMscCanonical(t *testing.T) {
 	r = pkgRepo(t, ciOK, versioned, "build/msc.sh", "#!/bin/sh\n")
 	r.Shipyard = sy
 	wantFinding(t, "a short copy", mscCanonical(r), "msc-canonical", `line 2 has "" where the template has "export SHIPYARD_SCRIPTS"`)
+	r = pkgRepo(t, ciOK, versioned, "build/msc.sh", "#!/bin/sh\nexport SHIPYARD_SCRIPTS\n# a local tweak\n")
+	r.Shipyard = sy
+	wantFinding(t, "a longer copy", mscCanonical(r), "msc-canonical", "# a local tweak")
 	r = pkgRepo(t, ciOK, devs("msc-template:build/msc.sh: a reason"), "build/msc.sh", "#!/bin/sh\n")
 	r.Shipyard = sy
 	wantNone(t, "a declared msc-template deviation", mscCanonical(r))
@@ -64,6 +68,15 @@ func TestRulePkgStaged(t *testing.T) {
 		`"$SHIPYARD_SCRIPTS"/stage_product.sh --root x`,
 		`if sh -e "$S/stage_product.sh" x; then :; fi`,
 		`x && /bin/sh stage_product.sh`,
+		`if sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage; then :; fi`,
+		"if false; then :\nelif sh \"$SHIPYARD_SCRIPTS/stage_product.sh\" --stage stage; then :; fi",
+		`while sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage; do break; done`,
+		`until sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage; do :; done`,
+		`! sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage || exit 1`,
+		`if ! sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage; then exit 1; fi`,
+		`/bin/sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage`,
+		`sh -ex "$SHIPYARD_SCRIPTS/stage_product.sh" --stage stage`,
+		`sh "$SHIPYARD_SCRIPTS"/stage_product.sh --stage stage`,
 	} {
 		wantNone(t, call, pkgStaged(stage("#!/bin/sh\n"+call+"\n")))
 	}
@@ -74,9 +87,15 @@ func TestRulePkgStaged(t *testing.T) {
 		"# sh \"$SHIPYARD_SCRIPTS/stage_product.sh\"",
 		"STAGE=$SHIPYARD_SCRIPTS/stage_product.sh",
 		"echo see stage_product.sh",
+		"SP=\"$SHIPYARD_SCRIPTS/stage_product.sh\"\necho \"if sh stage_product.sh\"\necho \"/bin/sh -e $SHIPYARD_SCRIPTS/stage_product.sh\"",
 	} {
 		wantFinding(t, miss, pkgStaged(stage("#!/bin/sh\n"+miss+"\n")), "pkg-staged", "never calls stage_product.sh")
 	}
+	wantFinding(t, "a trailing comment, echoed mentions and a step name", pkgStaged(pkgRepo(t,
+		ciOK+"      - name: stage_product.sh already ran earlier\n        run: echo done\n", versioned, "build/package.sh",
+		"#!/bin/sh\npkgbuild --root stage --identifier dev.mavergreen.w out.pkg   # sh stage_product.sh\necho \"sh stage_product.sh\"\necho \"use $SHIPYARD_SCRIPTS/stage_product.sh --stage x\"\n")),
+		"pkg-staged", "never calls stage_product.sh")
+	wantNone(t, "a call in a run: | block", pkgStaged(pkgRepo(t, ciOK+"      - run: |\n          true\n          sh \"$SHIPYARD_SCRIPTS/stage_product.sh\" --stage stage\n", versioned, "build/package.sh", pkgsh)))
 	wantFinding(t, "a call in tests/ only", pkgStaged(pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh,
 		"tests/stage.sh", "sh stage_product.sh\n")), "pkg-staged", "never calls")
 	wantNone(t, "no pkg", pkgStaged(pkgRepo(t, ciOK, versioned, "build/x.sh", "true\n")))
@@ -86,6 +105,15 @@ func TestRulePkgStaged(t *testing.T) {
 	fs := pkgStaged(pkgRepo(t, ciOK, devs("staged-by:drydock: its build stages it"), "build/package.sh", pkgsh))
 	wantFinding(t, "staged-by an unpinned library", fs, "pkg-staged", "staged-by:drydock is declared, but components/drydock/version is not a tracked, non-empty file")
 	wantFinding(t, "staged-by an unpinned library still asks for staging", fs, "pkg-staged", "never calls stage_product.sh")
+	line := ciOK + "      - run: sh build/line.sh dist\n" + conformance + "      - run: " + sa + " --product go127 --feed-dir dist --pkg \"$P\"\n" + scanJob
+	lineSh := "#!/bin/sh\nsh \"$PORT/build/package.sh\" \"$1\"\n"
+	fs = pkgStaged(pkgRepo(t, line, devs("staged-by: the library stages it"), "build/line.sh", lineSh))
+	wantFinding(t, "an unscoped staged-by", fs, "pkg-staged", "staged-by:<library>")
+	wantFinding(t, "an unscoped staged-by", fs, "pkg-staged", "never calls stage_product.sh")
+	fs = pkgStaged(pkgRepo(t, line, versioned, "build/line.sh", lineSh, "components/golang-port/version", "1.2.0\n"))
+	wantFinding(t, "a library-staged line, undeclared", fs, "pkg-staged", "never calls stage_product.sh")
+	wantFinding(t, "a library-staged line, undeclared, hints", fs, "pkg-staged", "staged-by:<library>")
+	wantNone(t, "a library-staged line, declared", pkgStaged(pkgRepo(t, line, devs("staged-by:golang-port: its build stages it"), "build/line.sh", lineSh, "components/golang-port/version", "1.2.0\n")))
 	wantFinding(t, "staged-by an empty pin", pkgStaged(pkgRepo(t, ciOK, devs("staged-by:drydock: x"),
 		"README", "x\n", "components/drydock/version", " \n")), "pkg-staged", "is not a tracked, non-empty file")
 }
@@ -95,6 +123,8 @@ func TestRulePkgRegistered(t *testing.T) {
 	reg := func(r *Repo) []Finding { r.Shipyard = sy; return pkgRegistered(r) }
 	t.Setenv("GITHUB_REPOSITORY", "Mavergreen/widget-repo")
 	wantNone(t, "a registered repo", reg(pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh)))
+	t.Setenv("GITHUB_REPOSITORY", "someone/widget-repo")
+	wantNone(t, "the name, not the owner", reg(pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh)))
 	t.Setenv("GITHUB_REPOSITORY", "Mavergreen/gadget")
 	wantFinding(t, "an unregistered repo", reg(pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh)), "pkg-registered", "assigns no product to gadget")
 	t.Setenv("GITHUB_REPOSITORY", "Mavergreen/repo")
@@ -103,6 +133,10 @@ func TestRulePkgRegistered(t *testing.T) {
 	wantNone(t, "no pkg", reg(pkgRepo(t, ciOK, versioned, "build/x.sh", "true\n")))
 	wantNone(t, "product-layout", reg(pkgRepo(t, ciOK, devs("product-layout: a reason"), "build/package.sh", pkgsh)))
 	wantNone(t, "a standing pkg-builder-library", reg(pkgRepo(t, ciOK, devs("pkg-builder-library: for others"), "build/package.sh", pkgsh)))
+	wantFinding(t, "a refused pkg-builder-library", reg(pkgRepo(t, ciOK+"      - run: cp \"$OUT\"/*.pkg dist/\n", devs("pkg-builder-library: for others"), "build/package.sh", pkgsh)),
+		"pkg-registered", "assigns no product to gadget")
+	wantFinding(t, "staged-by does not excuse it", reg(pkgRepo(t, ciOK, devs("staged-by:golang-port: r"), "build/package.sh", pkgsh, "components/golang-port/version", "1\n")),
+		"pkg-registered", "assigns no product to gadget")
 	t.Setenv("GITHUB_REPOSITORY", "Mavergreen/w")
 	t.Chdir(tree(t, map[string]string{"product-names": "w dev.mavergreen.w w\n"}))
 	wantFinding(t, "no shipyard, and a registry in the working directory", pkgRegistered(pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh)), "pkg-registered", "cannot read shipyard's registry")
@@ -117,6 +151,8 @@ func TestRuleRosettaDeclared(t *testing.T) {
 		arch + " -x86_64 /bin/sh build.sh",
 		"x=$(/usr/bin/" + arch + " -" + arch + " x86_64 uname -m)",
 		"softwareupdate --install-" + "rosetta --agree-to-license",
+		"/usr/bin/" + arch + " -x86_64 ./host-tool",
+		"echo \"legacy builds used " + arch + " -x86_64 here\"",
 	} {
 		fs := rosettaDeclared(pkgRepo(t, ciOK, versioned, "build/run.sh", "#!/bin/sh\n"+l+"\n"))
 		wantFinding(t, l, fs, "rosetta-declared", "depends on Rosetta translation")
@@ -134,6 +170,12 @@ func TestRuleRosettaDeclared(t *testing.T) {
 		wantNone(t, l, rosettaDeclared(pkgRepo(t, ciOK, versioned, "build/run.sh", l+"\n")))
 	}
 	wantNone(t, "declared", rosettaDeclared(pkgRepo(t, ciOK, devs("rosetta:tests/*: a reason"), "tests/t.sh", arch+" -x86_64 true\n")))
+	yml := "jobs:\n  build:\n    steps:\n      - run: |\n          " + arch + " -x86_64 ./cross-tool\n"
+	fs := rosettaDeclared(pkgRepo(t, ciOK, versioned, ".github/workflows/x.yml", yml))
+	if len(fs) != 1 || fs[0].Path != ".github/workflows/x.yml" || fs[0].Line != 5 {
+		t.Errorf("a workflow run: block: want one finding at .github/workflows/x.yml:5, got %v", fs)
+	}
+	wantNone(t, "a workflow, declared", rosettaDeclared(pkgRepo(t, ciOK, devs("rosetta:.github/workflows/x.yml: a reason"), ".github/workflows/x.yml", yml)))
 	wantNone(t, "a nested CMakeLists.txt is not read", rosettaDeclared(pkgRepo(t, ciOK, versioned, "sub/CMakeLists.txt", arch+" -x86_64 true\n")))
 }
 
@@ -165,6 +207,28 @@ func TestRuleOnTargetAcceptance(t *testing.T) {
 	wantNone(t, "an unscoped on-target deviation", ot(ciOK, devs("on-target: no 10.9 job yet")))
 	wantFinding(t, "a scoped on-target deviation", ot(ciOK, devs("on-target:usr/*: a gap")), "on-target-acceptance", "installs and runs the pkg on real 10.9")
 	wantNone(t, "no pkg", onTargetAcceptance(pkgRepo(t, ciOK, versioned)))
+	lib := devs("pkg-builder-library: holds build/package.sh for the lines to run")
+	libsh := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/build_component_pkg.sh\" --root stage out.pkg\n"
+	tarball := ciOK + "      - run: sh build/tarball.sh dist\n"
+	novm := "installs and runs the pkg on real 10.9"
+	commented := ciOK + "  accept:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v8\n      # - uses: Mavergreen/mavericks-vm@v1\n" + publishNeedsAccept
+	wantFinding(t, "a commented-out vm step", ot(commented, versioned), "on-target-acceptance", novm)
+	gated := ciOK + strings.Replace(vmJob, "    runs-on:", "    if: needs.ver.outputs.publish == 'true'\n    runs-on:", 1) + publishNeedsAccept
+	wantNone(t, "a job with a scoped gap", ot(gated, devs("on-target:menubar-gui: the guest has no GUI session")))
+	callee := "on: workflow_call\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n"
+	caller := ciOK + "  accept:\n    needs: [build]\n    uses: ./.github/workflows/on-mavericks.yml\n"
+	wantFinding(t, "a local reusable workflow publish does not need", ot(caller+"  publish:\n    needs: [build]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n", versioned,
+		".github/workflows/on-mavericks.yml", callee), "on-target-acceptance", "does not need its 10.9 acceptance job")
+	wantFinding(t, "a local reusable workflow with the step commented out", ot(caller+publishNeedsAccept, versioned,
+		".github/workflows/on-mavericks.yml", strings.Replace(callee, "      - uses:", "      # - uses:", 1)), "on-target-acceptance", novm)
+	wantFinding(t, "a remote reusable workflow", ot(ciOK+"  accept:\n    needs: [build]\n    uses: Mavergreen/elsewhere/.github/workflows/on-mavericks.yml@v1\n"+publishNeedsAccept, versioned),
+		"on-target-acceptance", novm)
+	wantNone(t, "a pkgbuild in test/", onTargetAcceptance(pkgRepo(t, ciOK, versioned, "test/fixture.sh", "#!/bin/sh\npkgbuild --root x t.pkg\n")))
+	wantNone(t, "a pkg-builder-library", onTargetAcceptance(pkgRepo(t, tarball, lib, "build/package.sh", libsh, "build/tarball.sh", "#!/bin/sh\ngit archive HEAD | gzip > x.tar.gz\n")))
+	wantFinding(t, "a library, undeclared", onTargetAcceptance(pkgRepo(t, tarball, versioned, "build/package.sh", libsh, "build/tarball.sh", "#!/bin/sh\ngit archive HEAD | gzip > x.tar.gz\n")),
+		"on-target-acceptance", "mavericks-vm")
+	wantFinding(t, "a library that publishes a .pkg", onTargetAcceptance(pkgRepo(t, ciOK+"      - run: cp \"$OUT\"/*.pkg dist/\n", lib, "build/package.sh", libsh)),
+		"on-target-acceptance", "mavericks-vm")
 }
 
 func TestRuleNoSystemPackager(t *testing.T) {
@@ -173,6 +237,7 @@ func TestRuleNoSystemPackager(t *testing.T) {
 	if len(fs) != 1 || fs[0].Line != 2 || fs[0].Path != "build/package.sh" {
 		t.Errorf("pkgbuild: want one finding at build/package.sh:2, got %v", fs)
 	}
+	wantFinding(t, "productbuild in a script", noSystemPackager(pkgRepo(t, ciOK, versioned, "build/package.sh", "#!/bin/sh\nproductbuild --package w.pkg out.pkg\n")), "no-system-packager", "build/package.sh")
 	wantFinding(t, "productbuild in a workflow", noSystemPackager(pkgRepo(t, ciOK+"      - run: productbuild --package x.pkg y.pkg\n", versioned)), "no-system-packager", "release.yml")
 	wantNone(t, "tests/", noSystemPackager(pkgRepo(t, ciOK, versioned, "tests/p.sh", pkgsh)))
 	wantNone(t, "test/", noSystemPackager(pkgRepo(t, ciOK, versioned, "test/p.sh", pkgsh)))
@@ -181,6 +246,10 @@ func TestRuleNoSystemPackager(t *testing.T) {
 	gf := pkgRepo(t, ciOK, versioned, "build/package.sh", pkgsh)
 	gf.Name, gf.Grandfathered = "widget", []string{"packager widget build/package.sh"}
 	wantNone(t, "grandfathered", noSystemPackager(gf))
+	for _, line := range []string{"packager other-repo build/package.sh", "packager widget build/other.sh", "macos-runner widget build/package.sh"} {
+		gf.Grandfathered = []string{line}
+		wantFinding(t, "grandfathered: "+line, noSystemPackager(gf), "no-system-packager", "build/package.sh")
+	}
 }
 
 func TestRuleToolchainNames(t *testing.T) {
@@ -213,6 +282,43 @@ func TestRuleToolchainNames(t *testing.T) {
 		wantNone(t, c.what, toolchainNames(pkgRepo(t, ciOK, versioned, c.file, c.body)))
 	}
 	wantNone(t, "declared", toolchainNames(pkgRepo(t, ciOK, devs("toolchain-names:build/a.sh: a reason"), "build/a.sh", "mavericks_require_expected_"+"mode\n")))
+	nat, cro, sh := "nat"+"ive", "cr"+"oss", "mavericks_"+"mode.sh"
+	for _, c := range []struct{ what, file, body string }{
+		{"!= on mavericks_mode.sh's output", "build/build-tools.sh", "if [ \"$(sh \"$SCRIPTS/" + sh + "\")\" != " + cro + " ]; then\n  :\nfi\n"},
+		{"= on mavericks_mode.sh's output", "build/build-updater.sh", "arm=\"\"; [ \"$(sh \"$SHIPYARD_SCRIPTS/" + sh + "\")\" = " + nat + " ] || arm=\"--arch arm64\"\n"},
+		{"a case list", "build/mode.sh", "case \"$" + mode + "\" in " + nat + "|" + cro + "|linux) echo ;; esac\n"},
+		{"a quoted value, lowercase", "cmake/x.cmake", "if(mavericks_" + "mode STREQUAL '" + nat + "')\n"},
+	} {
+		fs := toolchainNames(pkgRepo(t, ciOK, versioned, c.file, c.body))
+		wantFinding(t, c.what, fs, "toolchain-names", "native is mavericks, cross is modern")
+		if len(fs) != 1 || fs[0].Path != c.file {
+			t.Errorf("%s: want one finding at %s, got %v", c.what, c.file, fs)
+		}
+	}
+	wantFinding(t, "the removed function says what to do", toolchainNames(pkgRepo(t, ciOK, versioned, "CMakeLists.txt", "mavericks_require_expected_"+"mode()\n")), "toolchain-names", "delete the call")
+	wantFinding(t, "the removed variable in a preset", toolchainNames(pkgRepo(t, ciOK, versioned, "CMakePresets.json", `{"configurePresets":[{"name":"x","cacheVariables":{"MAVERICKS_EXPECTED_`+`MODE":"`+nat+`"}}]}`+"\n")),
+		"toolchain-names", "inherit mavericks-x86_64 or macos-arm64")
+	fs = toolchainNames(pkgRepo(t, ciOK, versioned, "CMakePresets.json", `{"configurePresets":[{"name":"x","inherits":"mavericks-`+nat+`"}]}`+"\n"))
+	wantFinding(t, "a removed preset names the new ones", fs, "toolchain-names", "mavericks-x86_64")
+	wantFinding(t, "a removed preset names the new ones", fs, "toolchain-names", "macos-arm64")
+	fs = toolchainNames(pkgRepo(t, ciOK, versioned, ".github/workflows/ci.yml", "name: ci\non: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: shipyard-cmake --preset mavericks-"+cro+"\n"))
+	if len(fs) != 1 || fs[0].Path != ".github/workflows/ci.yml" || fs[0].Line != 7 {
+		t.Errorf("a workflow: want one finding at .github/workflows/ci.yml:7, got %v", fs)
+	}
+	for _, c := range []struct{ what, file, body string }{
+		{"the new values, and prose", "CMakeLists.txt", "if(" + mode + " STREQUAL \"modern\")\n  message(STATUS \"" + mode + "=${" + mode + "}: building " + nat + " tools for " + cro + "-compiling\")\nendif()\n"},
+		{"the new presets", "CMakePresets.json", `{"configurePresets":[{"name":"x","inherits":"mavericks-x86_64"},{"name":"y","inherits":"macos-arm64"},{"name":"z","inherits":"mavericks-` + cro + `-ish"}]}` + "\n"},
+		{"the words away from the mode", "build/b.sh", "CROSS=" + cro + "; MODE=" + nat + "; [ \"$MODE\" = " + nat + " ] && echo \"$CROSS\"\n"},
+		{"comments", "build/c.sh", "# " + mode + " was " + nat + " or " + cro + "; mavericks_require_expected_" + "mode() is gone\necho ok  # inherits mavericks-" + nat + " once\n"},
+		{"tests/ asserts they are gone", "tests/old-test.sh", "grep -q MAVERICKS_EXPECTED_" + "MODE x; [ \"$" + mode + "\" != " + cro + " ]\n"},
+	} {
+		wantNone(t, c.what, toolchainNames(pkgRepo(t, ciOK, versioned, c.file, c.body)))
+	}
+	gf := pkgRepo(t, ciOK, versioned, "build/build-tools.sh", "mavericks_require_expected_"+"mode\n")
+	gf.Name, gf.Grandfathered = "widget", []string{"toolchain-names widget build/build-tools.sh"}
+	wantNone(t, "grandfathered", toolchainNames(gf))
+	gf.Grandfathered = []string{"toolchain-names widget build/other.sh"}
+	wantFinding(t, "another path's grandfathered line", toolchainNames(gf), "toolchain-names", "build/build-tools.sh")
 }
 
 const smokeJob = `  modern-smoke:
@@ -234,6 +340,17 @@ func TestRuleModernSmoke(t *testing.T) {
 	wantFinding(t, "a job, pure-go only", modernSmoke(pkgRepo(t, ciOK+smokeJob+pub("modern-smoke"), devs("arm64-pure-go:usr/*: go"))),
 		"modern-smoke", "declares only arm64-pure-go slices")
 	wantNone(t, "pure-go, no job", modernSmoke(pkgRepo(t, ciOK, devs("arm64-pure-go:usr/*: go"))))
+	both := devs("arm64:usr/local/mavergreen/w/bin/*: run on Apple Silicon", "arm64-pure-go:usr/local/mavergreen/w/libexec/*: go")
+	wantFinding(t, "arm64 beside pure-go, no job", modernSmoke(pkgRepo(t, ciOK, both)), "modern-smoke", "has no modern-smoke job")
+	wantNone(t, "arm64 beside pure-go, and the job", modernSmoke(pkgRepo(t, ciOK+smokeJob+pub("build, modern-smoke"), both)))
+	list := strings.Replace(smokeJob, "runs-on: macos-15", "runs-on: [self-hosted, macos-15]", 1)
+	wantNone(t, "a runs-on list naming macos-*", modernSmoke(pkgRepo(t, ciOK+list+pub("build, modern-smoke"), arm)))
+	if m := msgs(modernSmoke(pkgRepo(t, ciOK, arm))); strings.Contains(m, "declares no arm64 slice") {
+		t.Errorf("no job: the other direction's message too: %q", m)
+	}
+	if m := msgs(modernSmoke(pkgRepo(t, ciOK+smokeJob+pub("modern-smoke"), versioned))); strings.Contains(m, "has no modern-smoke job") {
+		t.Errorf("no slice: the other direction's message too: %q", m)
+	}
 	off := "  modern-smoke:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
 	wantFinding(t, "off a Mac", modernSmoke(pkgRepo(t, ciOK+off+pub("modern-smoke"), arm)), "modern-smoke", "does not run on a macos-* runner")
 	matrix := "  modern-smoke:\n    strategy:\n      matrix:\n        os: [Xcode-16]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: true\n"
@@ -243,6 +360,13 @@ func TestRuleModernSmoke(t *testing.T) {
 	gf := pkgRepo(t, ciOK, arm)
 	gf.Name, gf.Grandfathered = "widget", []string{"modern-smoke widget release.yml:modern-smoke"}
 	wantNone(t, "grandfathered", modernSmoke(gf))
+	gfJob := pkgRepo(t, ciOK+smokeJob+pub("modern-smoke"), versioned)
+	gfJob.Name, gfJob.Grandfathered = "widget", []string{"modern-smoke widget release.yml:modern-smoke"}
+	wantNone(t, "grandfathered, a job with no slice", modernSmoke(gfJob))
+	for _, line := range []string{"modern-smoke other-repo release.yml:modern-smoke", "macos-runner widget release.yml:modern-smoke"} {
+		gf.Grandfathered = []string{line}
+		wantFinding(t, "grandfathered: "+line, modernSmoke(gf), "modern-smoke", "has no modern-smoke job")
+	}
 }
 
 func TestPackagingRulesNeedARelease(t *testing.T) {

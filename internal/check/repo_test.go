@@ -172,3 +172,23 @@ func TestLoadReadsOnlyTrackedWorkflows(t *testing.T) {
 		t.Errorf("want only the tracked ci.yml and release.yaml, no findings; got %v, %v", got, fs)
 	}
 }
+
+func TestRepoNameFromOrigin(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "")
+	dir, git := gitRepo(t, map[string]string{"README": "x\n"})
+	for _, url := range []string{"https://github.com/Mavergreen/ed25519.git", "https://github.com/Mavergreen/ed25519",
+		"git@github.com:Mavergreen/ed25519.git", "ssh://git@github.com/Mavergreen/ed25519.git"} {
+		git("config", "remote.origin.url", url)
+		if got := repoName(dir); got != "ed25519" {
+			t.Errorf("%s: got %q", url, got)
+		}
+	}
+	git("config", "remote.origin.url", "https://github.com/Mavergreen/elsewhere.git")
+	if got := repoName(dir); got != "elsewhere" {
+		t.Errorf("another origin: got %q", got)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "someone/ed25519")
+	if got := repoName(dir); got != "ed25519" {
+		t.Errorf("GITHUB_REPOSITORY wins: got %q", got)
+	}
+}

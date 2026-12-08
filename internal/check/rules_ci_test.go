@@ -133,6 +133,26 @@ func TestRuleNotesShared(t *testing.T) {
 	wantNone(t, "a line-wrapped --notes-file", notesShared(ciRepo(t, wrapped)))
 	wrappedBad := strings.Replace(wrapped, "            dist/RELEASE_NOTES.md\n", "            release-notes/README.md\n", 1)
 	wantFinding(t, "a wrapped wrong path", notesShared(ciRepo(t, wrappedBad)), "notes-shared", "release-notes/README.md")
+	noAppcast := sub("      - run: sh \"$SHIPYARD_SCRIPTS/gen_appcast.sh\" --notes-file dist/RELEASE_NOTES.md\n", "") +
+		"  publish:\n    needs: [build]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"
+	wantNone(t, "no --notes-file at all", notesShared(ciRepo(t, noAppcast)))
+	feed := "on: workflow_dispatch\njobs:\n  feed:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n" +
+		"          gh release create feed-porthole --title 'Porthole appcast' \\\n" +
+		"            --notes \"Sparkle appcast for Porthole; asset replaced every release, tag never moves.\"\n"
+	wantNone(t, "a bare --notes on a feed release", notesShared(ciRepo(t, ciOK, ".github/workflows/feed.yml", feed)))
+	wantNone(t, "two appcasts from one body", notesShared(ciRepo(t, ciOK+"      - run: |\n"+
+		"          sh \"$SHIPYARD_SCRIPTS/gen_appcast.sh\" --notes-file dist/RELEASE_NOTES.md --out-x dist/x.xml\n"+
+		"          sh \"$SHIPYARD_SCRIPTS/gen_appcast.sh\" --notes-file dist/RELEASE_NOTES.md --out-n dist/n.xml\n")))
+	wantNone(t, "comments describing the banned shapes", notesShared(ciRepo(t, ciOK+"      - run: |\n"+
+		"          # was: printf \"x\" > dist/RELEASE_NOTES.md -- never again\n"+
+		"          # never: cp release-notes/README.md dist/RELEASE_NOTES.md\n"+
+		"          # NOT --generate-notes here: it cannot say which ingredient moved\n"+
+		"          # do not write --notes-file release-notes/README.md\n"+
+		"          true\n")))
+	commentedGen := sub(`sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$TAG" --version "$FULL" \
+            --product Widget --min-os 10.9.5 --out dist/RELEASE_NOTES.md`, `# TODO: rewire sh "$SHIPYARD_SCRIPTS/release-notes.sh" here`)
+	wantFinding(t, "a generator only in a comment", notesShared(ciRepo(t, commentedGen)), "notes-shared", "no workflow builds the release body")
+	wantNone(t, "a trailing comment after --out", notesShared(ciRepo(t, sub("--out dist/RELEASE_NOTES.md", "--out dist/RELEASE_NOTES.md   # becomes the Release body"))))
 }
 
 func TestRuleCiCallsGate(t *testing.T) {
@@ -152,6 +172,10 @@ func TestRuleCiCallsGate(t *testing.T) {
 	recordOnly := strings.Replace(ciOK, "      - run: sh \"$SHIPYARD_SCRIPTS/assert-tree-clean.sh\"\n", "", 1)
 	wantFinding(t, "--record only", ciCallsGate(ciRepo(t, recordOnly)), "ci-calls-gate", "asserts that the build wrote nothing")
 	wantFinding(t, "the bare call only", ciCallsGate(ciRepo(t, drop("--record"))), "ci-calls-gate", "records the source tree")
+	bare := `      - run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"` + "\n"
+	wantFinding(t, "a step name", ciCallsGate(ciRepo(t, strings.Replace(ciOK, bare, "      - name: assert-tree-clean.sh\n", 1))), "ci-calls-gate", "assert-tree-clean.sh")
+	wantFinding(t, "a trailing comment", ciCallsGate(ciRepo(t, strings.Replace(ciOK, bare, "      - run: make all   # we should add assert-tree-clean.sh\n", 1))), "ci-calls-gate", "assert-tree-clean.sh")
+	wantNone(t, "unquoted and repo-relative", ciCallsGate(ciRepo(t, strings.ReplaceAll(ciOK, `sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"`, "sh scripts/assert-tree-clean.sh"))))
 }
 
 func TestRulePkgConformance(t *testing.T) {
@@ -159,6 +183,8 @@ func TestRulePkgConformance(t *testing.T) {
 	wantFinding(t, "pkgbuild without conformance", pkgConformance(ciRepo(t, ciOK, "build/package.sh", pkgsh)), "pkg-conformance", "check-artifact-conformance.sh")
 	wantNone(t, "pkgbuild with conformance", pkgConformance(ciRepo(t, ciOK+conformance, "build/package.sh", pkgsh)))
 	wantNone(t, "no pkg", pkgConformance(ciRepo(t, ciOK)))
+	wantFinding(t, "a commented-out conformance call", pkgConformance(ciRepo(t, ciOK+"      # - run: sh \"$SHIPYARD_SCRIPTS/check-artifact-conformance.sh\"\n", "build/package.sh", pkgsh)),
+		"pkg-conformance", "check-artifact-conformance.sh")
 	wantNone(t, "a pkgbuild in tests/ is a fixture", pkgConformance(ciRepo(t, ciOK, "tests/package.sh", pkgsh)))
 	wantNone(t, "a commented pkgbuild", pkgConformance(ciRepo(t, ciOK, "build/package.sh", "#!/bin/sh\n# pkgbuild --root stage out.pkg\n")))
 	signing := ciOK + "      - run: " + sa + " --product w --feed-dir dist --pkg dist/x.pkg\n"
@@ -175,6 +201,15 @@ func TestRulePkgConformance(t *testing.T) {
 	} {
 		wantFinding(t, c.what, pkgConformance(ciRepo(t, ciOK, "build/pkg.sh", c.body)), "pkg-conformance", "build/pkg.sh via stevedore")
 	}
+	for _, c := range []struct{ what, body string }{
+		{"a product subcommand on a variable", "#!/bin/sh\n\"$SD\" product --distribution d.xml out.pkg\n"},
+		{"an echoed mention", "#!/bin/sh\necho \"sh $SHIPYARD_SCRIPTS/build_component_pkg.sh\"\n"},
+		{"a commented stevedore call", "#!/bin/sh\n# stevedore component --root stage out.pkg\n"},
+	} {
+		wantNone(t, c.what, pkgConformance(ciRepo(t, ciOK, "build/pkg.sh", c.body)))
+	}
+	wantNone(t, "stevedore in tests/", pkgConformance(ciRepo(t, ciOK, "tests/fixture.sh", "#!/bin/sh\nstevedore component --root stage out.pkg\n")))
+	wantNone(t, "stevedore with conformance", pkgConformance(ciRepo(t, ciOK+conformance, "build/pkg.sh", "#!/bin/sh\nstevedore component --root stage out.pkg\n")))
 	wantNone(t, "other stevedore commands build nothing", pkgConformance(ciRepo(t, ciOK, "build/pkg.sh", "#!/bin/sh\nstevedore plist set x\nstevedore --version\n")))
 	gf := ciRepo(t, ciOK, "build/pkg.sh", "#!/bin/sh\nstevedore component --out x.pkg\n")
 	gf.Name, gf.Grandfathered = "widget", []string{"artifact-conformance widget build/pkg.sh"}

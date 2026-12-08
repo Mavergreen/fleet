@@ -77,6 +77,8 @@ func TestRuleBuildOutputIgnored(t *testing.T) {
 	wantFinding(t, "a preset binaryDir", buildOutputIgnored(r), "build-output-ignored", "build-native is a build output")
 	r, _ = treeRepo(t, map[string]string{"note.sh": "#!/bin/sh\n# Historically we ran cmake -S . -B legacy-build here.\nexit 0\n"})
 	wantNone(t, "a commented cmake line", buildOutputIgnored(r))
+	r, _ = treeRepo(t, map[string]string{".shipyard/scripts/check-family-conventions.sh": "#!/bin/sh\n# configured with `cmake -S updater -B build/updater`. Every `cmake ... -B <dir>` counts.\n"})
+	wantNone(t, "a vendored .shipyard/ that explains the rule", buildOutputIgnored(r))
 	r, git := treeRepo(t, map[string]string{"README": "x\n"})
 	write(t, r.Root, "stray.sh", "#!/bin/sh\nshipyard-cmake -S . -B never-committed-build\n")
 	write(t, r.Root, "._decoy.sh", "binary-\x00-junk\n")
@@ -91,7 +93,9 @@ func TestRuleBuildOutputIgnored(t *testing.T) {
 
 func TestRuleNoUserPackageRegistry(t *testing.T) {
 	r, _ := treeRepo(t, map[string]string{"build/x.sh": "#!/bin/sh\ncat \"$HOME/.cmake/packages/MavericksShipyard/\"*\n"})
-	wantFinding(t, "a read", noUserPackageRegistry(r), "no-user-package-registry", "source msc.sh")
+	fs := noUserPackageRegistry(r)
+	wantFinding(t, "a read", fs, "no-user-package-registry", "source msc.sh")
+	wantFinding(t, "a read names the registry", fs, "no-user-package-registry", "user package registry")
 	r, _ = treeRepo(t, map[string]string{"build/x.sh": "#!/bin/sh\n# We used to read \"$HOME/.cmake/packages/X\"; msc.sh replaced it.\n",
 		"tests/gone-test.sh": "test ! -d \"$HOME/.cmake/packages/X\"\n", "notes.md": "~/.cmake/packages/X\n"})
 	wantNone(t, "a comment, a test, and prose", noUserPackageRegistry(r))
@@ -117,6 +121,10 @@ func TestRuleSuperpowersIgnored(t *testing.T) {
 		r, _ := treeRepo(t, map[string]string{".gitignore": "/VERSION\n" + form + "\n.idea/\n", "README": "x\n"})
 		wantNone(t, form, superpowersIgnored(r))
 	}
+	for _, form := range []string{".idea/", "/.idea/", ".idea", "/.idea"} {
+		r, _ := treeRepo(t, map[string]string{".gitignore": "/VERSION\n.superpowers/\n" + form + "\n", "README": "x\n"})
+		wantNone(t, form, superpowersIgnored(r))
+	}
 	r, _ := treeRepo(t, map[string]string{".gitignore": "/VERSION\nxsuperpowers/\nxidea/\n", "README": "x\n"})
 	fs := superpowersIgnored(r)
 	wantFinding(t, "undotted", fs, "superpowers-ignored", "add a line '.superpowers/' to .gitignore")
@@ -133,6 +141,10 @@ func TestRuleSuperpowersIgnored(t *testing.T) {
 	}
 	r, _ = treeRepo(t, map[string]string{"tests/backlog_test.sh": "x\n", "QUEUES.md": "x\n"})
 	wantNone(t, "near-misses", superpowersIgnored(r))
+	r, _ = treeRepo(t, map[string]string{"README": "x\n"})
+	write(t, r.Root, "BACKLOG.md", "x\n")
+	write(t, r.Root, ".idea/misc.xml", "x\n")
+	wantNone(t, "an untracked BACKLOG.md and an ignored .idea/", superpowersIgnored(reload(t, r)))
 	q, b := "QUEUE", "BACKLOG"
 	for _, cite := range []string{q + " #12", q + ".md #3", "shipyard " + b + " #30", q + "#7"} {
 		r, _ := treeRepo(t, map[string]string{"notes.sh": "# wait for " + cite + " before this\n"})

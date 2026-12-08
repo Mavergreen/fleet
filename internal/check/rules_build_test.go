@@ -23,6 +23,23 @@ func TestRuleLauncherOnly(t *testing.T) {
 		"xcrun -f cmake", "\"$PREFIX/bin/cmake\" .", "shipyard-cmake --preset x", "echo cmake", "# cmake .", "x=cmake", "which cmake"} {
 		wantNone(t, l, sh(l+"\n"))
 	}
+	wantNone(t, "prose and other non-calls", sh(`#!/bin/sh
+printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(p NONE)' > "$d/CMakeLists.txt"
+echo "install any cmake, then re-run"
+url=https://cmake.org/files/v4.4/cmake-4.4.3.tar.gz
+CMAKE_BIN=shipyard-cmake
+"$CMAKE_BIN" -S . -B b
+test -x /usr/local/bin/shipyard-ctest || echo "no ctest here"
+[ -f "$A" ] || { echo "build the shim first (cmake --build <dir>); need $A"; exit 2; }
+[ -d "$UPD_APP" ] || { echo "FATAL: updater not built at $UPD_APP (cmake --build build/updater)" >&2; exit 1; }
+[ -d "$SH" ] || { echo "shipyard not found"; echo "       install it (cmake --install) or set SHIPYARD_SCRIPTS." >&2; exit 4; }
+`))
+	wantFinding(t, "a subshell after cd", sh("#!/bin/sh\n(cd sub && cmake -S . -B /tmp/b)\n"), "launcher-only", "runs plain")
+	fs = sh("#!/bin/sh\nif true; then\n\tcmake -S . -B b\nfi\n")
+	if len(fs) != 1 || fs[0].Path != "build/b.sh" || fs[0].Line != 3 {
+		t.Errorf("a tab-indented call: want one finding at build/b.sh:3, got %v", fs)
+	}
+	wantNone(t, "a tab-indented comment", sh("#!/bin/sh\n\t# cmake -S . -B b\nexit 0\n"))
 	fs = sh("cmake . && cmake --build b\n")
 	if len(fs) != 1 {
 		t.Errorf("two calls on one line: want one finding, got %v", fs)
@@ -53,7 +70,7 @@ func TestRuleLauncherOnly(t *testing.T) {
 		wantNone(t, "runs-on "+ro, launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", job(ro, "cmake -S ."))))
 	}
 	wantNone(t, "a .yaml workflow is not read", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yaml", job("", "cmake -S ."))))
-	wantNone(t, "a run: that is no string", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: true\n")))
+	wantNone(t, "a run: that is no string", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: true\n      - run: 42\n")))
 	wantNone(t, "a with: input is not a run:", launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - with:\n          script: cmake .\n")))
 	fs = launcherOnly(pkgRepo(t, ciOK, versioned, ".github/workflows/b.yml", "on: push\njobs:\n  j:\n    steps:\n      - run: cmake .\n"))
 	if len(fs) != 1 || fs[0].Line != 5 {
@@ -73,6 +90,11 @@ func TestRuleFetchesPinned(t *testing.T) {
 		"npx some-tool@" + latest + " run",
 		"go install example.com/x@" + latest,
 		"FROM alpine:" + latest,
+		`gh release download -R Mavergreen/x --pattern "*.pkg"`,
+		`lb="$(gh release view -R Mavergreen/x --json tagName --jq .tagName)"`,
+		`curl -fsSL -o /dev/null -w "%{url_effective}" https://github.com/Mavergreen/x/releases/` + latest,
+		`t="$(gh api repos/Mavergreen/x/releases/` + latest + ` --jq .tag_name)"`,
+		"npm install -g some-tool@" + latest,
 	} {
 		fs := fetchesPinned(pkgRepo(t, ciOK, versioned, "build/f.sh", "#!/bin/sh\n"+l+"\n"))
 		wantFinding(t, l, fs, "fetches-pinned", "fetches whatever release is newest")
@@ -89,10 +111,14 @@ func TestRuleFetchesPinned(t *testing.T) {
 		"go install example.com/x@v1.2",
 		"FROM alpine:" + latest + "-ish",
 		"mygh release download -p",
+		`gh release download "$v" -R Mavergreen/x --pattern "*.pkg"`,
+		`b="$(gh release view --json body --jq .body)"`,
+		"feed=https://github.com/Mavergreen/x/releases/" + latest + "/download/x.xml",
+		`for spec in npm npm@` + latest + ` corepack; do wrap "$spec"; done`,
 	} {
 		wantNone(t, l, fetchesPinned(pkgRepo(t, ciOK, versioned, "build/f.sh", l+"\n")))
 	}
-	for _, f := range []string{"tests/f.bats", "Dockerfile", "docker/Dockerfile.ci", "a/b/Dockerfile"} {
+	for _, f := range []string{"tests/f.bats", "tests/e2e.sh", "Dockerfile", "docker/Dockerfile.ci", "a/b/Dockerfile"} {
 		fs := fetchesPinned(pkgRepo(t, ciOK, versioned, f, "FROM alpine:"+latest+"\n"))
 		if len(fs) != 1 || fs[0].Path != f {
 			t.Errorf("%s: want one finding there, got %v", f, fs)
@@ -114,14 +140,18 @@ func TestRuleNotesReachRelease(t *testing.T) {
 }
 
 func TestRuleUpstreamNotesLinked(t *testing.T) {
-	wantFinding(t, "no hook", upstreamNotesLinked(pkgRepo(t, ciOK, versioned)), "upstream-notes-linked", "cannot link upstream's notes")
+	fs := upstreamNotesLinked(pkgRepo(t, ciOK, versioned))
+	wantFinding(t, "no hook", fs, "upstream-notes-linked", "cannot link upstream's notes")
+	wantFinding(t, "no hook names it", fs, "upstream-notes-linked", "upstream-release-notes-url.sh")
+	wantFinding(t, "no hook names the declaration", fs, "upstream-notes-linked", "No upstream release notes:")
 	wantNone(t, "build/ hook", upstreamNotesLinked(pkgRepo(t, ciOK, versioned, "build/upstream-release-notes-url.sh", "printf x\n")))
 	wantNone(t, "scripts/ hook", upstreamNotesLinked(pkgRepo(t, ciOK, versioned, "scripts/upstream-release-notes-url.sh", "printf x\n")))
 	wantNone(t, "a reason", upstreamNotesLinked(pkgRepo(t, ciOK, versioned+"\nNo upstream release notes: first-party\n")))
 	wantFinding(t, "an empty reason", upstreamNotesLinked(pkgRepo(t, ciOK, versioned+"\nNo upstream release notes: \n")), "upstream-notes-linked", "cannot link")
+	wantFinding(t, "no reason", upstreamNotesLinked(pkgRepo(t, ciOK, versioned+"\nNo upstream release notes:\n")), "upstream-notes-linked", "cannot link")
 	r := pkgRepo(t, ciOK, versioned, ".gitignore", "build/\n")
 	write(t, r.Root, "build/upstream-release-notes-url.sh", "printf x\n")
-	fs := upstreamNotesLinked(load(t, r.Root))
+	fs = upstreamNotesLinked(load(t, r.Root))
 	wantFinding(t, "an untracked hook", fs, "upstream-notes-linked", "exists but is not committed")
 	if len(fs) != 1 || fs[0].Path != "build/upstream-release-notes-url.sh" {
 		t.Errorf("an untracked hook: want it named, got %v", fs)

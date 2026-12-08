@@ -31,6 +31,14 @@ func TestRuleDeviationsValid(t *testing.T) {
 		{"- vendored:../up: c: r", `"vendored" names one path`},
 		{"- objc-api:a.dylib: no evidence", `needs evidence=<file>#<record id>`},
 		{"- sdk-names:x: ", `"sdk-names" declares no reason`},
+		{"- on-target:*: everything is a gap", `on-target:<part> is one word`},
+		{"- macos-runner: every job", `"macos-runner" names one job`},
+		{"- macos-runner:*: every job", `"macos-runner" names one job`},
+		{"- macos-runner:ci.yml:*: every job", `only unlinked: takes a :KEY scope`},
+		{"- macos-runner:*:mac: every file", `"macos-runner" names one job`},
+		{"- packager: every path", `"packager" names one path`},
+		{"- packager:*: every path", `"packager" names one path`},
+		{"- packager:build/*: every path", `"packager" names one path`},
 	} {
 		fs := deviationsValid(repo(t, map[string]string{"INGREDIENTS.md": devs13("- packager:ok.sh: fine", c.line)}))
 		wantFinding(t, c.line, fs, "deviations-valid", c.want)

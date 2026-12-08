@@ -147,6 +147,10 @@ func TestIngredientsSections(t *testing.T) {
 	if got := rules(ingredientsSections(repo(t, map[string]string{}))); got != "" {
 		t.Errorf("no INGREDIENTS.md is another check's: got %q", got)
 	}
+	noVersioning := ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": "# Build ingredients\n\n## Trust\n\nz\n\n## Conformance deviations\n\n- packager:build/package.sh: x\n"}))
+	if rules(noVersioning) != "ingredients-sections" || !strings.Contains(msgs(noVersioning), "## Versioning") {
+		t.Errorf("no ## Versioning: got %v", noVersioning)
+	}
 	short := "# Ingredients\n\n## Versioning\n\ny\n\nmentions ## Trust inline\n### Declared state\n"
 	fs := ingredientsSections(repo(t, map[string]string{"INGREDIENTS.md": short, auto: usesNeeded}))
 	if rules(fs) != "ingredients-sections,ingredients-sections" {

@@ -98,6 +98,15 @@ func TestRuleRenovateConfigPath(t *testing.T) {
 			t.Errorf("%s: want one renovate-config-path finding there, got %v", f, fs)
 		}
 	}
+	for _, f := range otherRenovatePaths {
+		fs := renovateConfigPath(pkgRepo(t, ciOK, versioned, ".github/renovate.json", "{}\n", f, "{}\n"))
+		wantFinding(t, f+" beside .github/renovate.json", fs, "renovate-config-path", "git mv "+f+" .github/renovate.json")
+		if len(fs) != 1 || fs[0].Path != f {
+			t.Errorf("%s beside .github/renovate.json: want one finding there, got %v", f, fs)
+		}
+	}
+	wantFinding(t, "a deviation for another path", renovateConfigPath(pkgRepo(t, ciOK, devs("renovate-path:renovate.json: a reason"), "renovate.json5", "{}\n")),
+		"renovate-config-path", "renovate.json5")
 	wantNone(t, ".github/renovate.json", renovateConfigPath(pkgRepo(t, ciOK, versioned, ".github/renovate.json", "{}\n")))
 	wantNone(t, "declared", renovateConfigPath(pkgRepo(t, ciOK, devs("renovate-path:renovate.json: a reason"), "renovate.json", "{}\n")))
 	r := pkgRepo(t, ciOK, versioned, "README", "x\n")
