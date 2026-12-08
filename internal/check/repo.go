@@ -20,6 +20,7 @@ import (
 type Workflow struct {
 	Path string
 	Root *yaml.Node
+	Raw  []byte
 }
 
 // Repo is everything the rules read, loaded once.
@@ -87,7 +88,7 @@ func Load(dir string) (*Repo, []Finding, error) {
 			findings = append(findings, f)
 			continue
 		}
-		r.Workflows = append(r.Workflows, Workflow{Path: rel, Root: &n})
+		r.Workflows = append(r.Workflows, Workflow{Path: rel, Root: &n, Raw: b})
 	}
 	if b, err := os.ReadFile(filepath.Join(abs, "INGREDIENTS.md")); err == nil {
 		r.Ingredients = string(b)
