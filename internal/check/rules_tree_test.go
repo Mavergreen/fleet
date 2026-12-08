@@ -35,6 +35,21 @@ func TestRuleUpstreamVersionSource(t *testing.T) {
 	wantNone(t, "scripts/derive", upstreamVersionSource(repo(t, map[string]string{"scripts/derive-upstream-version.sh": "x\n"})))
 	wantFinding(t, "neither", upstreamVersionSource(repo(t, map[string]string{"README": "x\n"})),
 		"upstream-version-source", "commit UPSTREAM_VERSION")
+	uv := func(ing string, more ...string) []Finding {
+		files := map[string]string{"INGREDIENTS.md": "# x\n\n## Versioning\n\n" + ing + "\n\n## Notes\n\n- why: port of nothing\n"}
+		for i := 0; i+1 < len(more); i += 2 {
+			files[more[i]] = more[i+1]
+		}
+		return upstreamVersionSource(repo(t, files))
+	}
+	wantFinding(t, "a port", uv("- port"), "upstream-version-source", "commit UPSTREAM_VERSION")
+	wantFinding(t, "a port among others", uv("- a: semver\n- b: port"), "upstream-version-source", "commit UPSTREAM_VERSION")
+	wantNone(t, "a port with its UPSTREAM_VERSION", uv("- port", "UPSTREAM_VERSION", "1\n"))
+	wantNone(t, "a port naming its upstream file", uv("- port VERSION.txt", "VERSION.txt", "1\n"))
+	wantFinding(t, "a port naming a file it lacks", uv("- port VERSION.txt"), "upstream-version-source", "commit UPSTREAM_VERSION")
+	for _, s := range []string{"- semver", "- counter", "- self-upstream-date", "- date-semver", "- mt: semver"} {
+		wantNone(t, s+" needs no upstream", uv(s))
+	}
 }
 
 func TestRuleNoLinesDir(t *testing.T) {

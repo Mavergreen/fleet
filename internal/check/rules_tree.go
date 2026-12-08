@@ -66,11 +66,49 @@ func noCommittedVersion(r *Repo) []Finding {
 
 // upstreamVersionSource: something supplies the upstream version: UPSTREAM_VERSION, or a derive script.
 func upstreamVersionSource(r *Repo) []Finding {
-	if r.exists("UPSTREAM_VERSION") || r.exists("build/derive-upstream-version.sh") || r.exists("scripts/derive-upstream-version.sh") {
+	schemes := r.versioningSchemes()
+	sources := []string{"UPSTREAM_VERSION", "build/derive-upstream-version.sh", "scripts/derive-upstream-version.sh"}
+	need := len(schemes) == 0
+	for _, s := range schemes {
+		if f := strings.Fields(s); f[0] == "port" {
+			need = true
+			if len(f) == 2 {
+				sources = append(sources, f[1])
+			}
+		}
+	}
+	if !need {
 		return nil
 	}
+	for _, f := range sources {
+		if r.exists(f) {
+			return nil
+		}
+	}
 	return []Finding{{Rule: "upstream-version-source", Path: "UPSTREAM_VERSION",
-		Msg: "no UPSTREAM_VERSION and nothing to derive one — the version cannot be computed; commit UPSTREAM_VERSION (bare x.y.z or a date), or add build/derive-upstream-version.sh"}}
+		Msg: "no UPSTREAM_VERSION and nothing to derive one — a port's version, and that of a repo with no ## Versioning, is its upstream's; commit UPSTREAM_VERSION (bare x.y.z or a date), or add build/derive-upstream-version.sh"}}
+}
+
+// versioningSchemes is each "## Versioning" entry's scheme and any upstream file, "port VERSION.txt"
+// or "semver", in versioning.sh's grammar; versioning-declared judges the entries.
+func (r *Repo) versioningSchemes() []string {
+	var out []string
+	in := false
+	for _, l := range strings.Split(r.Ingredients, "\n") {
+		switch {
+		case strings.HasPrefix(l, "## "):
+			in = strings.HasPrefix(l, "## Versioning")
+		case in && strings.HasPrefix(l, "- "):
+			line := l[2:]
+			if c := strings.Index(line, ":"); c >= 0 {
+				line = line[c+1:]
+			}
+			if f := strings.Fields(line); len(f) > 0 {
+				out = append(out, strings.Join(f, " "))
+			}
+		}
+	}
+	return out
 }
 
 // noLinesDir: the per-line lines/ directory shape is retired; only a TRACKED lines/ at the root counts,
