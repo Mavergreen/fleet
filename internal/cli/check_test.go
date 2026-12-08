@@ -3,7 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,23 @@ func TestCheckGrandfathered(t *testing.T) {
 	e, out, _ := testEnv()
 	if got := Run([]string{"check", "--rule", "macos-runner-declared", "--grandfathered", gf, mac}, e); got != 0 {
 		t.Errorf("a grandfathered line excuses the job: exit %d\n%s", got, out)
+	}
+}
+
+// A warning is printed, says so, and leaves the exit code alone.
+func TestCheckWarningExitsZero(t *testing.T) {
+	dir := checkTree(t, map[string]string{"release-notes/next/changes/a": "First.\n"})
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "a"}, {"tag", "v1.0.1"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	e, out, _ := testEnv()
+	if got := Run([]string{"check", dir}, e); got != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", got, out)
+	}
+	if !strings.Contains(out.String(), "notes-shipped: warning: ") || !strings.Contains(out.String(), "check: ok") {
+		t.Errorf("want the warning and ok, got:\n%s", out)
 	}
 }

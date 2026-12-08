@@ -12,13 +12,19 @@ type Finding struct {
 	Path string `json:"path"`
 	Line int    `json:"line"`
 	Msg  string `json:"msg"`
+	// Warn marks a finding that is reported but never fails the check.
+	Warn bool `json:"warning,omitempty"`
 }
 
 func (f Finding) String() string {
-	if f.Line > 0 {
-		return fmt.Sprintf("%s:%d: %s: %s", f.Path, f.Line, f.Rule, f.Msg)
+	msg := f.Msg
+	if f.Warn {
+		msg = "warning: " + msg
 	}
-	return fmt.Sprintf("%s: %s: %s", f.Path, f.Rule, f.Msg)
+	if f.Line > 0 {
+		return fmt.Sprintf("%s:%d: %s: %s", f.Path, f.Line, f.Rule, msg)
+	}
+	return fmt.Sprintf("%s: %s: %s", f.Path, f.Rule, msg)
 }
 
 // Rule judges a loaded repo.
@@ -46,6 +52,8 @@ func Rules() []Rule {
 		{"notes-shared", notesShared},
 		{"ci-calls-gate", ciCallsGate},
 		{"pkg-conformance", pkgConformance},
+		{"notes-unreleased", notesUnreleased},
+		{"notes-shipped", notesShipped},
 	}
 }
 

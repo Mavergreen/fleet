@@ -1,0 +1,1 @@
+mavergreen-fleet check now refuses release notes filed under a version not yet released, and warns when shipped notes linger.

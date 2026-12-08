@@ -77,8 +77,10 @@ func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 			fmt.Fprintln(e.Stdout, f)
 		}
 	}
-	if len(fs) > 0 {
-		return 1
+	for _, f := range fs {
+		if !f.Warn {
+			return 1
+		}
 	}
 	if !asJSON {
 		fmt.Fprintf(e.Stdout, "check: ok (%d workflows)\n", len(r.Workflows))
