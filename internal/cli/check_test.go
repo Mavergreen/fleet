@@ -9,10 +9,16 @@ import (
 	"testing"
 )
 
+// checkTree makes a git repo holding files over a base every repo needs: an INGREDIENTS.md (empty, so
+// no section is judged), an UPSTREAM_VERSION, and a .gitignore ignoring .superpowers/ and .idea/.
 func checkTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	base := map[string]string{"INGREDIENTS.md": "", "UPSTREAM_VERSION": "1\n", ".gitignore": ".superpowers/\n.idea/\n"}
 	for name, body := range files {
+		base[name] = body
+	}
+	for name, body := range base {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -21,7 +27,18 @@ func checkTree(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-qm", "init")
 	return dir
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
 }
 
 const brokenWorkflow = "on: push\njobs:\n  a: {}\n  a: {}\n"
@@ -97,12 +114,7 @@ func TestCheckGrandfathered(t *testing.T) {
 // A warning is printed, says so, and leaves the exit code alone.
 func TestCheckWarningExitsZero(t *testing.T) {
 	dir := checkTree(t, map[string]string{"release-notes/next/changes/a": "First.\n"})
-	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "a"}, {"tag", "v1.0.1"}} {
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	git(t, dir, "tag", "v1.0.1")
 	e, out, _ := testEnv()
 	if got := Run([]string{"check", dir}, e); got != 0 {
 		t.Fatalf("exit %d, want 0:\n%s", got, out)

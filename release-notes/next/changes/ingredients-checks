@@ -1,0 +1,1 @@
+mavergreen-fleet check now holds the INGREDIENTS.md checks: the file exists, every ingredient that does not auto-update says it is untrackable, and the "## Versioning" section names a scheme for each product.
