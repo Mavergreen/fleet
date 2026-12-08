@@ -54,6 +54,7 @@ func Rules() []Rule {
 		{"pkg-conformance", pkgConformance},
 		{"notes-unreleased", notesUnreleased},
 		{"notes-shipped", notesShipped},
+		{"sdk-names", sdkNames},
 	}
 }
 

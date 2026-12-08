@@ -1,0 +1,1 @@
+mavergreen-fleet check now refuses the retired SDK names sdk109 and sdk113 where a path or package uses them.
