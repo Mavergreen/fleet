@@ -1,0 +1,1 @@
+Fleet's check now refuses a declared exception that no rule would honour, and a vendored tree with no pinned digest.

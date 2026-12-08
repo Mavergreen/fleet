@@ -86,6 +86,8 @@ func Rules() []Rule {
 		{"shell-portability", shellPortability},
 		{"registry-unique", registryUnique},
 		{"registry-no-new-cross", registryNoNewCross},
+		{"deviations-valid", deviationsValid},
+		{"vendored-pinned", vendoredPinned},
 		{"notes-unreleased", notesUnreleased},
 		{"notes-shipped", notesShipped},
 		{"sdk-names", sdkNames},
