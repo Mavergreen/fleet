@@ -55,6 +55,7 @@ func Rules() []Rule {
 		{"notes-unreleased", notesUnreleased},
 		{"notes-shipped", notesShipped},
 		{"sdk-names", sdkNames},
+		{"hold-stale", holdStale},
 	}
 }
 
