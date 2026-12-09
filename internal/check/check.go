@@ -95,6 +95,7 @@ func Rules() []Rule {
 		{"no-vendored-clone-pinned", noVendoredClonePinned},
 		{"upstream-version-not-hardcoded", upstreamVersionNotHardcoded},
 		{"tests-not-enumerated", testsNotEnumerated},
+		{"signing-key-unexpanded", signingKeyUnexpanded},
 	}
 }
 
