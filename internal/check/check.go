@@ -96,6 +96,7 @@ func Rules() []Rule {
 		{"upstream-version-not-hardcoded", upstreamVersionNotHardcoded},
 		{"tests-not-enumerated", testsNotEnumerated},
 		{"signing-key-unexpanded", signingKeyUnexpanded},
+		{"apple-clang-declared", appleClangDeclared},
 	}
 }
 
