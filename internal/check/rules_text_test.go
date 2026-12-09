@@ -52,6 +52,9 @@ func TestRuleCommentsCite(t *testing.T) {
 	} {
 		wantFinding(t, c.what, comments(t, versioned, c.body), "comments-cite", c.needle)
 	}
+	for _, n := range []string{"a path", "a file with a known extension", "YYYY-MM-DD", "a numbered check/decision/ruling", "the tag line only", "propose a new reason to the maintainer, do not invent a tag"} {
+		wantFinding(t, "an unknown reason says "+n, comments(t, versioned, "# note: something\n"), "comments-cite", n)
+	}
 	wantNone(t, "a reason tag the repo lists", commentsCite(pkgRepo(t, ciOK, versioned, "comment-reasons", "platform\nspec\nlegacy\n", "build/a.sh", "# legacy: kept\n")))
 	wantNone(t, "no comment-reasons", commentsCite(pkgRepo(t, ciOK, versioned, "build/a.sh", "# uncited\n")))
 	wantNone(t, "a repo-wide deviation", comments(t, devs("comments: not swept yet"), "# uncited\n"))

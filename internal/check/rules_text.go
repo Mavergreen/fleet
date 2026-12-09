@@ -207,7 +207,7 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 		}
 		intag = false
 		if tagLine.MatchString(line) {
-			out = append(out, violation{fnr, fmt.Sprintf("unknown reason %q -- propose a new reason to the maintainer, do not invent a tag", tag)})
+			out = append(out, violation{fnr, fmt.Sprintf("unknown reason %q -- propose a new reason to the maintainer, do not invent a tag; a spec: tag line (the tag line only, not its continuation) must carry a locatable citation: a path, a file with a known extension, a YYYY-MM-DD date, or a numbered check/decision/ruling", tag)})
 		} else {
 			out = append(out, violation{fnr, "cite a reason: \"# platform: <a platform fact that bit us>\" or \"# spec: <where the decision lives>\""})
 		}

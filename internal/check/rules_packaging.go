@@ -347,8 +347,8 @@ func toolchainNames(r *Repo) []Finding {
 			}
 		}
 		note(firstLine(ls, retiredModeFn), "mavericks_require_expected_"+"mode() is removed: delete the call")
-		note(firstLine(ls, retiredModeVar), "MAVERICKS_EXPECTED_"+"MODE is gone: delete it and inherit mavericks-x86_64 or macos-arm64")
-		note(firstLine(ls, retiredPresets), "the mavericks-"+"native and mavericks-"+"cross presets are removed: name mavericks-x86_64 (or macos-arm64 for an arm64 build)")
+		note(firstLine(ls, retiredModeVar), "MAVERICKS_EXPECTED_"+"MODE is gone: delete it and inherit mavericks-x86_64 or macos-arm64; a build directory that cached it from an older shipyard reconfigures with `cmake --fresh`, and a preset still inheriting a removed name fails with CMake's own \"Could not find inherited preset\"")
+		note(firstLine(ls, retiredPresets), "the mavericks-"+"native and mavericks-"+"cross presets are removed: name mavericks-x86_64 (or macos-arm64 for an arm64 build); CMake reports a stale inherit as \"Could not find inherited preset\"")
 		cmp := -1
 		for i, l := range ls {
 			if modeWord.MatchString(l) && modeCompared.MatchString(l) {

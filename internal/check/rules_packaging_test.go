@@ -296,6 +296,9 @@ func TestRuleToolchainNames(t *testing.T) {
 		}
 	}
 	wantFinding(t, "the removed function says what to do", toolchainNames(pkgRepo(t, ciOK, versioned, "CMakeLists.txt", "mavericks_require_expected_"+"mode()\n")), "toolchain-names", "delete the call")
+	for _, n := range []string{"--fresh", "Could not find inherited preset"} {
+		wantFinding(t, "a cached MAVERICKS_EXPECTED_"+"MODE says how to recover: "+n, toolchainNames(pkgRepo(t, ciOK, versioned, "build/a.cmake", "set(MAVERICKS_EXPECTED_"+"MODE mavericks)\n")), "toolchain-names", n)
+	}
 	wantFinding(t, "the removed variable in a preset", toolchainNames(pkgRepo(t, ciOK, versioned, "CMakePresets.json", `{"configurePresets":[{"name":"x","cacheVariables":{"MAVERICKS_EXPECTED_`+`MODE":"`+nat+`"}}]}`+"\n")),
 		"toolchain-names", "inherit mavericks-x86_64 or macos-arm64")
 	fs = toolchainNames(pkgRepo(t, ciOK, versioned, "CMakePresets.json", `{"configurePresets":[{"name":"x","inherits":"mavericks-`+nat+`"}]}`+"\n"))
