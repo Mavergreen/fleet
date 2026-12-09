@@ -85,6 +85,8 @@ func TestRuleCommentsCiteScannerCases(t *testing.T) {
 		{"heredoc_unquoted", "#!/bin/sh\ncat > out <<PRE\n# still payload even unquoted\nPRE\n"},
 		{"heredoc_dash", "#!/bin/sh\ncat > out <<-'PRE'\n\t# indented terminator form\n\tPRE\n"},
 		{"heredoc_after_quoted_fake", "#!/bin/sh\nprintf 'x<<EOF' > f <<'REAL'\n# this line is payload, not commentary, and must not be flagged\nREAL\n"},
+		{"inputs_header", "# platform: host-agnostic\n# inputs: scripts/foo.sh tests/data/**\nset -eu\n"},
+		{"inputs_header_after_shebang", "#!/bin/sh\n# inputs: scripts/foo.sh \"a name.txt\"\nset -eu\n"},
 	} {
 		wantNone(t, c.what, comments(t, versioned, c.src))
 	}
@@ -106,6 +108,9 @@ func TestRuleCommentsCiteScannerCases(t *testing.T) {
 		{"unknown_tag", "#!/bin/sh\n# because: I felt like it\necho hi\n", "propose a new reason", 0},
 		{"paragraph_not_continuation", "#!/bin/sh\n# platform: 10.9's BSD mktemp rejects a bare -d\n# and here is a second unindented line pretending to belong to it\nd=1\n", "platform:", 0},
 		{"yaml_untagged", "name: CI\n# an untagged comment in a workflow\non: push\n", "platform:", 0},
+		{"inputs_below_header", "#!/bin/sh\nset -eu\n# inputs: scripts/foo.sh\necho hi\n", `unknown reason "inputs"`, 3},
+		{"inputs_after_blank_line", "# platform: host-agnostic\n\n# inputs: scripts/foo.sh\necho hi\n", `unknown reason "inputs"`, 3},
+		{"inputs_shebang_not_first", "echo hi\n#!/bin/sh\n# inputs: scripts/foo.sh\n", `unknown reason "inputs"`, 3},
 	} {
 		fs := comments(t, versioned, c.src)
 		wantFinding(t, c.what, fs, "comments-cite", c.needle)

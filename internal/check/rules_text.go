@@ -95,6 +95,9 @@ func commentsCite(r *Repo) []Finding {
 	return out
 }
 
+// inputsLine is a header "# inputs:" directive, read by input-key.sh; below the header it is prose.
+var inputsLine = regexp.MustCompile(`^#[ \t]*inputs:`)
+
 type violation struct {
 	line int
 	msg  string
@@ -109,6 +112,10 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 	lines := strings.Split(text, "\n")
 	if strings.HasSuffix(text, "\n") {
 		lines = lines[:len(lines)-1]
+	}
+	headerEnd := 0
+	for headerEnd < len(lines) && strings.HasPrefix(lines[headerEnd], "#") {
+		headerEnd++
 	}
 	for i, l := range lines {
 		fnr := i + 1
@@ -158,6 +165,10 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 		lead := len(commentLead.FindString(l))
 		line := l[lead:]
 		if strings.HasPrefix(line, "shellcheck") {
+			continue
+		}
+		if fnr <= headerEnd && inputsLine.MatchString(l) {
+			intag, inusage = false, false
 			continue
 		}
 		if strings.HasPrefix(line, "usage:") {
