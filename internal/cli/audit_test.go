@@ -49,7 +49,7 @@ func stubShipyard(t *testing.T) string {
 
 func TestAuditNeedsShipyard(t *testing.T) {
 	for _, args := range [][]string{{"audit"}, {"audit", "r"}, {"audit", "--shipyard"}} {
-		e, _, errb := testEnv()
+		e, _, errb := testEnvToken()
 		if code := Run(args, e); code != 2 || !strings.Contains(errb.String(), "usage:") {
 			t.Fatalf("%v: code=%d %q", args, code, errb.String())
 		}
@@ -57,7 +57,7 @@ func TestAuditNeedsShipyard(t *testing.T) {
 }
 
 func TestAuditUnreadableShipyardExits2(t *testing.T) {
-	e, _, _ := testEnv()
+	e, _, _ := testEnvToken()
 	if code := Run([]string{"audit", "--shipyard", t.TempDir()}, e); code != 2 {
 		t.Fatalf("code=%d", code)
 	}
@@ -65,7 +65,7 @@ func TestAuditUnreadableShipyardExits2(t *testing.T) {
 
 func TestAuditPrintsFindingsAndExits1(t *testing.T) {
 	useClient(t, auditFake{})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	code := Run([]string{"audit", "--shipyard", stubShipyard(t), "r"}, e)
 	if code != 1 {
 		t.Fatalf("code=%d", code)
@@ -78,7 +78,7 @@ func TestAuditPrintsFindingsAndExits1(t *testing.T) {
 
 func TestAuditJSON(t *testing.T) {
 	useClient(t, auditFake{})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"--json", "audit", "--shipyard", stubShipyard(t), "r"}, e); code != 1 {
 		t.Fatalf("code=%d", code)
 	}
@@ -95,7 +95,7 @@ func TestAuditCleanExits0(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "setup-family-repo.sh"), []byte(sh), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"audit", "--shipyard", dir, "r"}, e); code != 0 || out.Len() != 0 {
 		t.Fatalf("code=%d %q", code, out.String())
 	}

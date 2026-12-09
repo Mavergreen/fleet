@@ -22,6 +22,18 @@ func testEnv() (Env, *bytes.Buffer, *bytes.Buffer) {
 	}, &out, &errb
 }
 
+// testEnvToken is testEnv with GH_TOKEN set, so connect never shells out to gh.
+func testEnvToken() (Env, *bytes.Buffer, *bytes.Buffer) {
+	e, out, errb := testEnv()
+	e.Getenv = func(k string) string {
+		if k == "GH_TOKEN" {
+			return "tok"
+		}
+		return ""
+	}
+	return e, out, errb
+}
+
 func stubCmds(called *bool) []Command {
 	run := func(ctx context.Context, e Env, args []string, asJSON bool) int { *called = true; return 0 }
 	return []Command{

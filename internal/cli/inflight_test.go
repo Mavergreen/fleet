@@ -46,7 +46,7 @@ func (f inflightFake) Get(_ context.Context, p string, out any) error {
 
 func TestInflightUsage(t *testing.T) {
 	for _, args := range [][]string{{"release-in-flight"}, {"release-in-flight", "a", "b"}} {
-		e, _, errb := testEnv()
+		e, _, errb := testEnvToken()
 		if code := Run(args, e); code != 2 || !strings.Contains(errb.String(), "usage:") {
 			t.Fatalf("%v: code=%d %q", args, code, errb.String())
 		}
@@ -58,7 +58,7 @@ func TestInflightListsRunsAndExits1(t *testing.T) {
 		"queued":      `[{"id":7,"status":"queued","event":"push","head_branch":"main","html_url":"https://github.com/o/r/actions/runs/7"}]`,
 		"in_progress": `[{"id":8,"status":"in_progress","event":"workflow_dispatch","head_branch":"main","html_url":"https://github.com/o/r/actions/runs/8"}]`,
 	}})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"release-in-flight", "r"}, e); code != 1 {
 		t.Fatalf("code=%d", code)
 	}
@@ -76,7 +76,7 @@ func TestInflightJSON(t *testing.T) {
 	useClient(t, inflightFake{exist: true, runs: map[string]string{
 		"queued": `[{"id":7,"status":"queued","event":"push","head_branch":"main","html_url":"u"}]`,
 	}})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"--json", "release-in-flight", "r"}, e); code != 1 {
 		t.Fatalf("code=%d", code)
 	}
@@ -95,7 +95,7 @@ func TestInflightJSON(t *testing.T) {
 
 func TestInflightNoneExits0(t *testing.T) {
 	useClient(t, inflightFake{exist: true})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"release-in-flight", "r"}, e); code != 0 || out.String() != "r: no release run in flight\n" {
 		t.Fatalf("code=%d %q", code, out.String())
 	}
@@ -103,11 +103,11 @@ func TestInflightNoneExits0(t *testing.T) {
 
 func TestInflightNoReleaseYmlExits0(t *testing.T) {
 	useClient(t, inflightFake{})
-	e, out, _ := testEnv()
+	e, out, _ := testEnvToken()
 	if code := Run([]string{"release-in-flight", "r"}, e); code != 0 || out.String() != "r: no release.yml\n" {
 		t.Fatalf("code=%d %q", code, out.String())
 	}
-	e, out, _ = testEnv()
+	e, out, _ = testEnvToken()
 	if code := Run([]string{"--json", "release-in-flight", "r"}, e); code != 0 || !strings.Contains(out.String(), `"has_release":false`) || !strings.Contains(out.String(), `"runs":[]`) {
 		t.Fatalf("code=%d %q", code, out.String())
 	}
@@ -115,7 +115,7 @@ func TestInflightNoReleaseYmlExits0(t *testing.T) {
 
 func TestInflightAPIErrorReported(t *testing.T) {
 	useClient(t, inflightFake{fail: &ghapi.HTTPError{Status: 500, Path: "p"}})
-	e, out, errb := testEnv()
+	e, out, errb := testEnvToken()
 	code := Run([]string{"release-in-flight", "r"}, e)
 	if code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), "release-in-flight: ") {
 		t.Fatalf("code=%d %q %q", code, out.String(), errb.String())
