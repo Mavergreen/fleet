@@ -103,7 +103,7 @@ type violation struct {
 	msg  string
 }
 
-// uncitedComments is check-comments.sh's awk pass over one file.
+// uncitedComments is the comments-cite rule's pass over one file.
 func uncitedComments(text string, ok map[string]bool) []violation {
 	var out []violation
 	heredoc := ""
@@ -194,7 +194,7 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 			if tag == "spec" {
 				rest := strings.TrimLeft(strings.TrimPrefix(line, "spec:"), " \t")
 				if !locatable.MatchString(rest) {
-					out = append(out, violation{fnr, "spec: needs a locatable citation -- e.g. \"# spec: Mavergreen/fleet comments-cite\""})
+					out = append(out, violation{fnr, "spec: needs a locatable citation on the tag line only (continuation lines stay free prose): a path shaped like dir/file, a file ending .sh, .yml, .md, .cmake or .bats, a YYYY-MM-DD date, or a numbered check, decision or ruling (check 14, decision 3) -- e.g. \"# spec: Mavergreen/fleet comments-cite\""})
 					intag = false
 					continue
 				}
@@ -207,9 +207,9 @@ func uncitedComments(text string, ok map[string]bool) []violation {
 		}
 		intag = false
 		if tagLine.MatchString(line) {
-			out = append(out, violation{fnr, fmt.Sprintf("unknown reason %q -- propose a new reason to the maintainer, do not invent a tag; a spec: tag line (the tag line only, not its continuation) must carry a locatable citation: a path, a file with a known extension, a YYYY-MM-DD date, or a numbered check/decision/ruling", tag)})
+			out = append(out, violation{fnr, fmt.Sprintf("unknown reason %q -- propose a new reason to the maintainer, do not invent a tag; the closed set is platform and spec", tag)})
 		} else {
-			out = append(out, violation{fnr, "cite a reason: \"# platform: <a platform fact that bit us>\" or \"# spec: <where the decision lives>\""})
+			out = append(out, violation{fnr, "cite a reason: \"# platform: <a platform fact that bit us>\" or \"# spec: <where the decision lives>\"; platform: states an external fact only, the decision it justifies belongs in a FAIL message or a separate spec:; the default is no comment, or a test instead"})
 		}
 	}
 	return out

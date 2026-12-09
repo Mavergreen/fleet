@@ -304,6 +304,7 @@ func TestRuleToolchainNames(t *testing.T) {
 	fs = toolchainNames(pkgRepo(t, ciOK, versioned, "CMakePresets.json", `{"configurePresets":[{"name":"x","inherits":"mavericks-`+nat+`"}]}`+"\n"))
 	wantFinding(t, "a removed preset names the new ones", fs, "toolchain-names", "mavericks-x86_64")
 	wantFinding(t, "a removed preset names the new ones", fs, "toolchain-names", "macos-arm64")
+	wantFinding(t, "a removed preset quotes the CMake error", fs, "toolchain-names", "Could not find inherited preset")
 	fs = toolchainNames(pkgRepo(t, ciOK, versioned, ".github/workflows/ci.yml", "name: ci\non: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: shipyard-cmake --preset mavericks-"+cro+"\n"))
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/ci.yml" || fs[0].Line != 7 {
 		t.Errorf("a workflow: want one finding at .github/workflows/ci.yml:7, got %v", fs)

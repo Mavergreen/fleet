@@ -52,8 +52,14 @@ func TestRuleCommentsCite(t *testing.T) {
 	} {
 		wantFinding(t, c.what, comments(t, versioned, c.body), "comments-cite", c.needle)
 	}
-	for _, n := range []string{"a path", "a file with a known extension", "YYYY-MM-DD", "a numbered check/decision/ruling", "the tag line only", "propose a new reason to the maintainer, do not invent a tag"} {
+	for _, n := range []string{"tag line only", "dir/file", ".sh, .yml, .md, .cmake or .bats", "YYYY-MM-DD", "check 14", "decision 3", "free prose"} {
+		wantFinding(t, "a spec with no pointer says "+n, comments(t, versioned, "# spec: because we said so\n"), "comments-cite", n)
+	}
+	for _, n := range []string{"propose a new reason to the maintainer, do not invent a tag", "platform and spec"} {
 		wantFinding(t, "an unknown reason says "+n, comments(t, versioned, "# note: something\n"), "comments-cite", n)
+	}
+	for _, n := range []string{"external fact only", "FAIL message", "separate spec:", "no comment, or a test"} {
+		wantFinding(t, "an uncited comment says "+n, comments(t, versioned, "# an uncited remark\n"), "comments-cite", n)
 	}
 	wantNone(t, "a reason tag the repo lists", commentsCite(pkgRepo(t, ciOK, versioned, "comment-reasons", "platform\nspec\nlegacy\n", "build/a.sh", "# legacy: kept\n")))
 	wantNone(t, "no comment-reasons", commentsCite(pkgRepo(t, ciOK, versioned, "build/a.sh", "# uncited\n")))
@@ -68,7 +74,7 @@ func TestRuleCommentsCite(t *testing.T) {
 	wantFinding(t, "a workflow is read", commentsCite(pkgRepo(t, ciOK+"      # uncited\n", versioned, "comment-reasons", "spec\n")), "comments-cite", "cite a reason")
 }
 
-// Ported from shipyard's tests/check-comments-test.sh.
+// Scanner cases for the comments-cite rule.
 func TestRuleCommentsCiteScannerCases(t *testing.T) {
 	for _, c := range []struct{ what, src string }{
 		{"shebang", "#!/bin/sh\nset -eu\n"},
