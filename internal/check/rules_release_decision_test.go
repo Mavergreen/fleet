@@ -1,6 +1,9 @@
 package check
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRuleReleaseDecisionUsed(t *testing.T) {
 	const dev = "# Ingredients\n\n## Conformance deviations\n\n- release-decision:.github/workflows/release.yml: decides by hand until the next release\n"
@@ -25,4 +28,13 @@ func TestRuleReleaseDecisionUsed(t *testing.T) {
 	wantNone(t, "neither", releaseDecisionUsed(rel("      - run: echo hi\n")))
 	wantNone(t, "other name", releaseDecisionUsed(rel("      - run: sh my-release-needed.sh\n")))
 	wantNone(t, "deviation", releaseDecisionUsed(rel(direct, dev)))
+	gf := rel(direct)
+	gf.Name, gf.Grandfathered = "widget", []string{"release-decision widget .github/workflows/release.yml"}
+	if fs := releaseDecisionUsed(gf); len(fs) != 1 || !fs[0].Warn || !strings.Contains(fs[0].Msg, "grandfathered: release-decision widget .github/workflows/release.yml") {
+		t.Errorf("grandfathered: want one warning, got %v", fs)
+	}
+	gf.Grandfathered = []string{"release-decision widget .github/workflows/other.yml"}
+	if fs := releaseDecisionUsed(gf); len(fs) != 1 || fs[0].Warn {
+		t.Errorf("other path grandfathered: want one error, got %v", fs)
+	}
 }

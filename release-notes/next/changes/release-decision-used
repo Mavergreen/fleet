@@ -1,0 +1,1 @@
+Fleet's check now flags a release that decides with release-needed.sh instead of release-decision.sh.
