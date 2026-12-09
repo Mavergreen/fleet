@@ -31,8 +31,6 @@
 .Op Fl -json
 .Op Ar dir
 .Nm
-.Fl -version
-.Nm
 .Cm audit
 .Fl -shipyard Ar dir
 .Op Fl -json
@@ -41,6 +39,8 @@
 .Cm release-in-flight
 .Op Fl -json
 .Ar repo
+.Nm
+.Fl -version
 .Sh DESCRIPTION
 .Nm
 reads the Mavergreen GitHub organization's public repositories and reports on them.
@@ -125,7 +125,8 @@ and
 set on both a repo and the organization.
 An endpoint the token cannot read is a
 .Ql cannot-verify
-finding, which needs a token with admin on the repo.
+finding, which needs a token with admin on the repo, or for the organization's secrets admin on the organization
+.Pq Ql admin:org .
 Each finding prints as
 .Ql repo: rule: message ;
 the fix for a settings difference is
@@ -191,12 +192,18 @@ Print
 .Ql mavergreen-fleet VERSION .
 .El
 .Sh JSON OUTPUT
-Every command prints one object, never truncated or coloured.
+Every command prints one JSON value, never truncated or coloured: an object, except for
+.Cm check
+and
+.Cm audit ,
+which print a list.
 Lists are
 .Ql []
 when empty, never
 .Ql null .
-Every object starts with:
+Every object (not those lists, and not
+.Cm release-in-flight Ns 's )
+starts with:
 .Bl -tag -width generated
 .It Li schema
 .Ql \(dqfleet/v1\(dq .
@@ -332,6 +339,30 @@ A list of
 .Li {rule, path, line, msg} ;
 .Ql []
 when clean.
+.Ss audit
+A list of
+.Li {repo, rule, msg} ;
+.Ql []
+when clean.
+.Li rule
+is
+.Ql repo-settings ,
+.Ql required-checks-real ,
+.Ql secrets-not-shadowed
+or
+.Ql cannot-verify .
+.Ss release-in-flight
+An object:
+.Li {repo, has_release, runs} .
+.Li has_release
+is false when the repo has no
+.Pa release.yml .
+.Li runs
+is a list of
+.Li {id, status, event, url} ,
+newest first,
+.Ql []
+when none is in flight.
 .Sh ENVIRONMENT
 .Bl -tag -width SHIPYARD_SCRIPTS
 .It Ev GH_TOKEN
@@ -351,7 +382,7 @@ The width to cut text to, on a terminal.
 .Bl -tag -width Ds
 .It 0
 It printed its report.
-Something it could not read does not change this; a script must check
+For the reporting commands, something it could not read does not change this; a script must check
 .Cm attention Ns 's
 .Ql cannot-read
 findings,
@@ -364,8 +395,20 @@ and
 or
 .Cm graph Ns 's
 .Li incomplete .
+.Cm check
+exits 0 only when clean,
+.Cm audit
+only with no findings, and
+.Cm release-in-flight
+only with no run in flight or no
+.Pa release.yml .
 .It 1
-An error.
+An error, or for
+.Cm check ,
+.Cm audit
+and
+.Cm release-in-flight ,
+a result to act on.
 Any command: no token; the organization's repos or the token's user could not be read; output could not be written.
 .Cm remediate :
 the token cannot write to a repo it would retry in, a write failed, or a read it needed just before writing failed (something unread while planning is a report, exit 0).
@@ -374,10 +417,21 @@ the repo or run asked for cannot be read; the quota check stopped it; or, as tex
 .Cm graph :
 .Pa family-graph.sh
 exited with anything but 0 or 3 (3 is a partial graph), or the shipyard scripts are missing.
+.Cm check :
+one or more findings.
+.Cm audit :
+one or more findings, including every
+.Ql cannot-verify .
+.Cm release-in-flight :
+a run is in flight, or GitHub could not be read.
 .It 2
 A usage error: an unknown command or argument, a bad
 .Fl -since
-or run id.
+or run id; for
+.Cm audit ,
+a missing
+.Fl -shipyard
+or shipyard scripts that print no expected settings.
 .El
 .Sh EXAMPLES
 See what needs attention:
