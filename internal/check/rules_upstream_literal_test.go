@@ -5,9 +5,11 @@ import (
 	"testing"
 )
 
+const portIng = "# Ingredients\n\n## Versioning\n\n- port\n"
+
 func TestRuleUpstreamVersionNotHardcoded(t *testing.T) {
 	up := func(v, path, body string) *Repo {
-		return pkgRepo(t, ciOK, versioned, "UPSTREAM_VERSION", v, path, body)
+		return pkgRepo(t, ciOK, portIng, "UPSTREAM_VERSION", v, path, body)
 	}
 	fs := upstreamVersionNotHardcoded(up("1.26.5\n", "tests/v-test.sh", "#!/bin/sh\n\n[ \"$v\" = 1.26.5 ]\n"))
 	wantFinding(t, "a test hardcoding the version", fs, "upstream-version-not-hardcoded", "read it from UPSTREAM_VERSION")
@@ -25,6 +27,21 @@ func TestRuleUpstreamVersionNotHardcoded(t *testing.T) {
 	wantNone(t, "a version with no dot", upstreamVersionNotHardcoded(up("22", "tests/v-test.sh", "clang-22\n 22\n")))
 	wantNone(t, "no UPSTREAM_VERSION", upstreamVersionNotHardcoded(pkgRepo(t, ciOK, versioned, "tests/v-test.sh", "1.26.5\n")))
 	wantNone(t, "comment line", upstreamVersionNotHardcoded(up("1.26.5", "tests/v-test.sh", "# was 1.26.5\n  # 1.26.5\n")))
+
+	for _, c := range []struct{ what, ing string }{{"counter", "- counter"}, {"semver", "- semver"}, {"date", "- date"}} {
+		wantNone(t, c.what+" repo", upstreamVersionNotHardcoded(pkgRepo(t, ciOK, "# x\n\n## Versioning\n\n"+c.ing+"\n",
+			"UPSTREAM_VERSION", "1.26.5", "tests/v-test.sh", "x 1.26.5\n")))
+	}
+	wantFinding(t, "a port among others", upstreamVersionNotHardcoded(pkgRepo(t, ciOK, "# x\n\n## Versioning\n\n- a: semver\n- b: port\n",
+		"UPSTREAM_VERSION", "1.26.5", "tests/v-test.sh", "x 1.26.5\n")), "upstream-version-not-hardcoded", "1.26.5")
+	wantFinding(t, "no Versioning section", upstreamVersionNotHardcoded(pkgRepo(t, ciOK, "# x\n",
+		"UPSTREAM_VERSION", "1.26.5", "tests/v-test.sh", "x 1.26.5\n")), "upstream-version-not-hardcoded", "1.26.5")
+	for _, f := range []string{"tests/fixtures/index.json", "tests/d.m", "tests/lib/goldens", "tests/x.plist"} {
+		wantNone(t, "data file "+f, upstreamVersionNotHardcoded(up("1.26.5", f, "x 1.26.5\n")))
+	}
+	for _, f := range []string{"tests/a.bats", "tests/a.bash", "tests/a.py"} {
+		wantFinding(t, "script "+f, upstreamVersionNotHardcoded(up("1.26.5", f, "x 1.26.5\n")), "upstream-version-not-hardcoded", "1.26.5")
+	}
 
 	gf := up("1.26.5", "tests/v-test.sh", "x 1.26.5\n")
 	gf.Name, gf.Grandfathered = "widget", []string{"upstream-literal widget tests/v-test.sh"}

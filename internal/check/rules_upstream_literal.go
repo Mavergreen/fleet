@@ -1,10 +1,11 @@
 package check
 
 import (
+	"path"
 	"strings"
 )
 
-// upstreamVersionNotHardcoded: a test under tests/ or test/ that spells out the UPSTREAM_VERSION
+// upstreamVersionNotHardcoded: a test script under tests/ or test/ of a port that spells out the UPSTREAM_VERSION
 // value fails on the next Renovate bump and blocks the automerge; it reads the file instead.
 func upstreamVersionNotHardcoded(r *Repo) []Finding {
 	const rule = "upstream-version-not-hardcoded"
@@ -12,9 +13,12 @@ func upstreamVersionNotHardcoded(r *Repo) []Finding {
 	if !strings.Contains(v, ".") {
 		return nil
 	}
+	if !r.hasUpstream() {
+		return nil
+	}
 	var out []Finding
 	for _, f := range r.own() {
-		if !strings.HasPrefix(f, "tests/") && !strings.HasPrefix(f, "test/") {
+		if !strings.HasPrefix(f, "tests/") && !strings.HasPrefix(f, "test/") || !testScript(f) {
 			continue
 		}
 		for i, l := range r.liveLines(f, true) {
@@ -30,6 +34,28 @@ func upstreamVersionNotHardcoded(r *Repo) []Finding {
 		}
 	}
 	return out
+}
+
+// hasUpstream: only a port, or a repo with no ## Versioning, has an external upstream version.
+func (r *Repo) hasUpstream() bool {
+	schemes := r.versioningSchemes()
+	if len(schemes) == 0 {
+		return true
+	}
+	for _, s := range schemes {
+		if f := strings.Fields(s); f[0] == "port" {
+			return true
+		}
+	}
+	return false
+}
+
+func testScript(f string) bool {
+	switch path.Ext(f) {
+	case ".sh", ".bats", ".bash", ".py":
+		return true
+	}
+	return false
 }
 
 func hasToken(line, v string) bool {
