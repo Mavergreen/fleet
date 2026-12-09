@@ -188,6 +188,16 @@ func TestSecretShadowedPastFirstPage(t *testing.T) {
 	}
 }
 
+func TestOrgSecrets403NamesOrg(t *testing.T) {
+	f := good()
+	f.errs = map[string]error{"orgs/O/actions/secrets": &ghapi.HTTPError{Status: 403}}
+	fs := collect(t, f, "r")
+	wantOne(t, fs, "cannot-verify", "orgs/O/actions/secrets", "admin on the org", "admin:org")
+	if strings.Contains(fs[0].Msg, "the repo") {
+		t.Fatalf("wrong remedy: %s", fs[0].Msg)
+	}
+}
+
 func TestCannotVerify403(t *testing.T) {
 	f := good()
 	f.errs = map[string]error{"repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 403, Path: "x"}}

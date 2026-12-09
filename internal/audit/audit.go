@@ -90,7 +90,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		}
 		who := "the repo"
 		if nt.HasPrefix(path, "orgs/") {
-			who = "the repo"
+			who = "the org (admin:org scope)"
 		}
 		fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on " + who})
 		return false, nil
