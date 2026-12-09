@@ -7,12 +7,15 @@ func TestRuleSigningKeyUnexpanded(t *testing.T) {
 		return repo(t, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n" + step})
 	}
 	for name, files := range map[string]map[string]string{
-		"double quoted":    {"x.sh": "echo \"$SPARKLE_PRIVATE_KEY\"\n"},
-		"after single":     {"x.sh": "echo 'a' \"$SPARKLE_PRIVATE_KEY\"\n"},
-		"apostrophe in dq": {"x.sh": "echo \"it's $SPARKLE_PRIVATE_KEY\"\n"},
-		"test":             {"x.sh": "[ -n \"$SPARKLE_PRIVATE_KEY\" ]\n"},
-		"braced":           {"scripts/x.sh": "k=${SPARKLE_PRIVATE_KEY:?}\n"},
-		"in tests":         {"tests/x-test.sh": "echo $SPARKLE_PRIVATE_KEY\n"},
+		"double quoted":      {"x.sh": "echo \"$SPARKLE_PRIVATE_KEY\"\n"},
+		"after single":       {"x.sh": "echo 'a' \"$SPARKLE_PRIVATE_KEY\"\n"},
+		"heredoc apostrophe": {"x.sh": "cat <<EOF\nDon't print $SPARKLE_PRIVATE_KEY\nEOF\n"},
+		"continuation line":  {"x.sh": "echo \"a\nit's $SPARKLE_PRIVATE_KEY\"\n"},
+		"closed then bare":   {"x.sh": "echo 'x' $SPARKLE_PRIVATE_KEY\n"},
+		"apostrophe in dq":   {"x.sh": "echo \"it's $SPARKLE_PRIVATE_KEY\"\n"},
+		"test":               {"x.sh": "[ -n \"$SPARKLE_PRIVATE_KEY\" ]\n"},
+		"braced":             {"scripts/x.sh": "k=${SPARKLE_PRIVATE_KEY:?}\n"},
+		"in tests":           {"tests/x-test.sh": "echo $SPARKLE_PRIVATE_KEY\n"},
 	} {
 		fs := signingKeyUnexpanded(repo(t, files))
 		wantFinding(t, name, fs, "signing-key-unexpanded", "printenv SPARKLE_PRIVATE_KEY")
@@ -46,6 +49,7 @@ func TestRuleSigningKeyUnexpanded(t *testing.T) {
 		"comment":               repo(t, map[string]string{"x.sh": "# $SPARKLE_PRIVATE_KEY\n"}),
 		"cmake pattern":         repo(t, map[string]string{"x.sh": "printf '%s\\n' \"$build\" | grep -q 'SPARKLE_PRIVATE_KEY: \\${{ secrets.SPARKLE_PRIVATE_KEY }}' || fail x\n"}),
 		"secrets in sh":         repo(t, map[string]string{"x.sh": "echo \"${{ secrets.SPARKLE_PRIVATE_KEY }}\"\n"}),
+		"quoted span":           repo(t, map[string]string{"x.sh": "grep -q 'a $SPARKLE_PRIVATE_KEY b' f\n"}),
 		"single quoted":         repo(t, map[string]string{"x.sh": "echo '$SPARKLE_PRIVATE_KEY'\n"}),
 		"escaped":               repo(t, map[string]string{"x.sh": "echo \"\\$SPARKLE_PRIVATE_KEY\"\n"}),
 		"run single quoted var": wf("      - run: echo '$SPARKLE_PRIVATE_KEY'\n"),

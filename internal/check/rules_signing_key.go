@@ -12,22 +12,29 @@ var (
 	signingKeySecrets = regexp.MustCompile(`secrets\.SPARKLE_PRIVATE_KEY`)
 )
 
-// shellExpandsKey: l holds $SPARKLE_PRIVATE_KEY outside single quotes and not backslash-escaped.
+// shellExpandsKey: l holds $SPARKLE_PRIVATE_KEY not backslash-escaped and not inside a single-quoted span
+// opened and closed on l; an unterminated ' quotes nothing.
 func shellExpandsKey(l string) bool {
-	sq, dq := false, false
+	sq, dq, held := false, false, false
 	for i := 0; i < len(l); i++ {
 		switch c := l[i]; {
 		case c == '\\' && !sq:
 			i++
 		case c == '\'' && !dq:
+			if sq {
+				held = false
+			}
 			sq = !sq
 		case c == '"' && !sq:
 			dq = !dq
-		case c == '$' && !sq && signingKeyVar.MatchString(l[i:]):
-			return true
+		case c == '$' && signingKeyVar.MatchString(l[i:]):
+			if !sq {
+				return true
+			}
+			held = true
 		}
 	}
-	return false
+	return held
 }
 
 // signingKeyUnexpanded: a shell script or workflow run: step that expands the signing key puts it where a
