@@ -93,6 +93,7 @@ func Rules() []Rule {
 		{"sdk-names", sdkNames},
 		{"hold-stale", holdStale},
 		{"no-vendored-clone-pinned", noVendoredClonePinned},
+		{"upstream-version-not-hardcoded", upstreamVersionNotHardcoded},
 	}
 }
 

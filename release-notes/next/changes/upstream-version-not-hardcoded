@@ -1,0 +1,1 @@
+A test that spells out the upstream version number is now flagged, since the next version bump would make it fail; tests should read the version from UPSTREAM_VERSION.
