@@ -16,6 +16,10 @@ type keyCase struct {
 	run             func(*Repo) []Finding
 	files           map[string]string
 	env             string // GITHUB_REPOSITORY, when the rule reads it
+	// shipyard, when set, is written to a temp dir that becomes r.Shipyard.
+	shipyard map[string]string
+	// want is the message the key excuses, for a rule with more than one.
+	want string
 }
 
 func keyCases() []keyCase {
@@ -24,27 +28,28 @@ func keyCases() []keyCase {
 	mac := "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: true\n"
 	ungated := strings.Replace(gated, "    if: needs.version-check.outputs.publish == 'yes'\n    runs-on: macos-26", "    runs-on: macos-26", 1)
 	directDecision := "on: push\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-needed.sh\" --product w\n"
+	names := map[string]string{"product-names": "# name repo columns\ngadget dev.mavergreen.gadget gadget-repo\n"}
 	return []keyCase{
-		{"apple-clang", "build/x.sh", "apple-clang-declared", appleClangDeclared, map[string]string{"build/x.sh": "CC=/usr/bin/clang\n"}, ""},
-		{"apple-clang", ".github/workflows/ci.yml", "apple-clang-declared", appleClangDeclared, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: CC=clang make\n"}, ""},
-		{"artifact-conformance", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, ""},
-		{"macos-runner", "ci.yml:t", "macos-runner-declared", macosRunnerDeclared, map[string]string{".github/workflows/ci.yml": mac}, ""},
-		{"macos-ungated", "release.yml:modern-smoke", "macos-job-gated", macosJobGated, map[string]string{".github/workflows/release.yml": ungated}, ""},
-		{"msc-template", "build/msc.sh", "msc-canonical", mscCanonical, map[string]string{"build/msc.sh": "#!/bin/sh\n"}, ""},
-		{"packager", "build/package.sh", "no-system-packager", noSystemPackager, map[string]string{"build/package.sh": pkgsh}, ""},
-		{"pkg-builder-library", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, ""},
-		{"pkg-builder-library", releaseKey, "pkg-registered", pkgRegistered, map[string]string{"build/package.sh": pkgsh}, "o/widget"},
-		{"product-layout", releaseKey, "pkg-staged", pkgStaged, map[string]string{"build/package.sh": pkgsh}, ""},
-		{"product-layout", releaseKey, "pkg-registered", pkgRegistered, map[string]string{"build/package.sh": pkgsh}, "o/widget"},
-		{"registry-read", "build/x.sh", "no-user-package-registry", noUserPackageRegistry, map[string]string{"build/x.sh": "#!/bin/sh\ncat \"$HOME/.cmake/packages/X\"\n"}, ""},
-		{"release-decision", ".github/workflows/ci.yml", "release-decision-used", releaseDecisionUsed, map[string]string{".github/workflows/ci.yml": directDecision}, ""},
-		{"renovate-automerge-off", "", "renovate-automerge-declared", renovateAutomergeDeclared, map[string]string{".github/renovate.json": "{\"automerge\": false}\n"}, ""},
-		{"renovate-path", "renovate.json", "renovate-config-path", renovateConfigPath, map[string]string{"renovate.json": "{}\n"}, ""},
-		{"rosetta", "build/b.sh", "rosetta-declared", rosettaDeclared, map[string]string{"build/b.sh": arch + " -x86_64 /bin/sh build.sh\n"}, ""},
-		{"sdk-names", "build/x.sh", "sdk-names", sdkNames, map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk1" + "09/SDKs\n"}, ""},
-		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, ""},
-		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, ""},
-		{"unpinned", "build/b.sh", "fetches-pinned", fetchesPinned, map[string]string{"build/b.sh": "gh release download -R o/r\n"}, ""},
+		{"apple-clang", "build/x.sh", "apple-clang-declared", appleClangDeclared, map[string]string{"build/x.sh": "CC=/usr/bin/clang\n"}, "", nil, ""},
+		{"apple-clang", ".github/workflows/ci.yml", "apple-clang-declared", appleClangDeclared, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: CC=clang make\n"}, "", nil, ""},
+		{"artifact-conformance", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, "", nil, "check-artifact-conformance.sh"},
+		{"macos-runner", "ci.yml:t", "macos-runner-declared", macosRunnerDeclared, map[string]string{".github/workflows/ci.yml": mac}, "", nil, ""},
+		{"macos-ungated", "release.yml:modern-smoke", "macos-job-gated", macosJobGated, map[string]string{".github/workflows/release.yml": ungated}, "", nil, ""},
+		{"msc-template", "build/msc.sh", "msc-canonical", mscCanonical, map[string]string{"build/msc.sh": "#!/bin/sh\n"}, "", map[string]string{"templates/msc.sh": "#!/bin/sh\nexport SHIPYARD_SCRIPTS\n"}, "is not shipyard's canonical msc.sh"},
+		{"packager", "build/package.sh", "no-system-packager", noSystemPackager, map[string]string{"build/package.sh": pkgsh}, "", nil, ""},
+		{"pkg-builder-library", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, "", nil, "check-artifact-conformance.sh"},
+		{"pkg-builder-library", releaseKey, "pkg-registered", pkgRegistered, map[string]string{"build/package.sh": pkgsh}, "o/widget", names, "assigns no product to widget"},
+		{"product-layout", releaseKey, "pkg-staged", pkgStaged, map[string]string{"build/package.sh": pkgsh}, "", nil, "never calls stage_product.sh"},
+		{"product-layout", releaseKey, "pkg-registered", pkgRegistered, map[string]string{"build/package.sh": pkgsh}, "o/widget", names, "assigns no product to widget"},
+		{"registry-read", "build/x.sh", "no-user-package-registry", noUserPackageRegistry, map[string]string{"build/x.sh": "#!/bin/sh\ncat \"$HOME/.cmake/packages/X\"\n"}, "", nil, ""},
+		{"release-decision", ".github/workflows/ci.yml", "release-decision-used", releaseDecisionUsed, map[string]string{".github/workflows/ci.yml": directDecision}, "", nil, ""},
+		{"renovate-automerge-off", "", "renovate-automerge-declared", renovateAutomergeDeclared, map[string]string{".github/renovate.json": "{\"automerge\": false}\n"}, "", nil, ""},
+		{"renovate-path", "renovate.json", "renovate-config-path", renovateConfigPath, map[string]string{"renovate.json": "{}\n"}, "", nil, ""},
+		{"rosetta", "build/b.sh", "rosetta-declared", rosettaDeclared, map[string]string{"build/b.sh": arch + " -x86_64 /bin/sh build.sh\n"}, "", nil, ""},
+		{"sdk-names", "build/x.sh", "sdk-names", sdkNames, map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk1" + "09/SDKs\n"}, "", nil, ""},
+		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
+		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, "", nil, "is removed"},
+		{"unpinned", "build/b.sh", "fetches-pinned", fetchesPinned, map[string]string{"build/b.sh": "gh release download -R o/r\n"}, "", nil, ""},
 	}
 }
 
@@ -76,10 +81,16 @@ func TestEveryConsultedKeyHonoured(t *testing.T) {
 					files[k] = v
 				}
 				dir, _ := gitRepo(t, files)
-				return load(t, dir)
+				r := load(t, dir)
+				if c.shipyard != nil {
+					r.Shipyard = tree(t, c.shipyard)
+				}
+				return r
 			}
 			if fs := hardFindings(c.run(build(versioned)), c.rule); len(fs) == 0 {
 				t.Fatalf("fixture: %s finds nothing without the declaration", c.rule)
+			} else if !strings.Contains(msgs(fs), c.want) {
+				t.Fatalf("fixture: %s finds %q, not the %q the key excuses", c.rule, msgs(fs), c.want)
 			}
 			line := "- " + c.key + ": a reason"
 			if c.glob != "" {
