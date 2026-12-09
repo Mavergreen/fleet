@@ -20,7 +20,9 @@ func TestRuleAppleClangDeclared(t *testing.T) {
 		"include":         {"Mavericks.cmake", "include(RequireAppleClang)\n"},
 		"workflow run":    {".github/workflows/ci.yml", "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: CC=/usr/bin/clang make\n"},
 		"other path":      {"build/y.sh", "CC=clang\n"},
-		"xcrun find":      {"build/x.sh", "printf '%s' \"$(xcrun -f clang)\" \"$(xcrun --find clang++)\"\n"},
+		"xcrun -f":        {"build/x.sh", "printf '%s' \"$(xcrun -f clang)\"\n"},
+		"xcrun -find":     {"build/x.sh", "CXX=\"$(xcrun -find clang++)\"\n"},
+		"xcrun --find":    {"build/x.sh", "CC=\"$(xcrun --find clang)\"\n"},
 	} {
 		files := map[string]string{c.path: c.body}
 		if name == "other path" {
