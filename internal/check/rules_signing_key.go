@@ -7,7 +7,28 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var signingKeyExpansion = regexp.MustCompile(`\$\{?SPARKLE_PRIVATE_KEY\b|secrets\.SPARKLE_PRIVATE_KEY`)
+var (
+	signingKeyVar     = regexp.MustCompile(`^\$\{?SPARKLE_PRIVATE_KEY\b`)
+	signingKeySecrets = regexp.MustCompile(`secrets\.SPARKLE_PRIVATE_KEY`)
+)
+
+// shellExpandsKey: l holds $SPARKLE_PRIVATE_KEY outside single quotes and not backslash-escaped.
+func shellExpandsKey(l string) bool {
+	sq, dq := false, false
+	for i := 0; i < len(l); i++ {
+		switch c := l[i]; {
+		case c == '\\' && !sq:
+			i++
+		case c == '\'' && !dq:
+			sq = !sq
+		case c == '"' && !sq:
+			dq = !dq
+		case c == '$' && !sq && signingKeyVar.MatchString(l[i:]):
+			return true
+		}
+	}
+	return false
+}
 
 // signingKeyUnexpanded: a shell script or workflow run: step that expands the signing key puts it where a
 // trace or ps can show it; env: and with: values are not read.
@@ -17,7 +38,7 @@ func signingKeyUnexpanded(r *Repo) []Finding {
 	var out []Finding
 	for _, f := range r.sources("*.sh") {
 		for i, l := range r.liveLines(f, false) {
-			if signingKeyExpansion.MatchString(l) {
+			if shellExpandsKey(l) {
 				out = append(out, Finding{Rule: rule, Path: f, Line: i + 1, Msg: msg})
 			}
 		}
@@ -34,7 +55,7 @@ func signingKeyUnexpanded(r *Repo) []Finding {
 					first++
 				}
 				for i, l := range strings.Split(run.Value, "\n") {
-					if !strings.HasPrefix(strings.TrimSpace(l), "#") && signingKeyExpansion.MatchString(l) {
+					if !strings.HasPrefix(strings.TrimSpace(l), "#") && (signingKeySecrets.MatchString(l) || shellExpandsKey(l)) {
 						out = append(out, Finding{Rule: rule, Path: w.Path, Line: first + i, Msg: msg})
 					}
 				}
