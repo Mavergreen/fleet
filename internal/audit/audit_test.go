@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -14,10 +15,12 @@ type fake struct {
 	routes map[string]any
 	errs   map[string]error
 	calls  []string
+	gets   []string // paths read through Get
 }
 
 func (f *fake) Get(_ context.Context, p string, out any) error {
 	f.calls = append(f.calls, p)
+	f.gets = append(f.gets, p)
 	if err := f.errs[p]; err != nil {
 		return err
 	}
@@ -65,8 +68,8 @@ func good() *fake {
 		"repos/O/r/actions/permissions/workflow":         obj{"default_workflow_permissions": "read"},
 		"repos/O/r/branches/main/protection":             obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
 		"repos/O/r/commits/main/check-runs?per_page=100": obj{"check_runs": []any{obj{"name": "required (ci)"}, obj{"name": "build"}}},
-		"repos/O/r/actions/secrets":                      obj{"secrets": []any{obj{"name": "A"}}},
-		"orgs/O/actions/secrets":                         obj{"secrets": []any{obj{"name": "B"}}},
+		"repos/O/r/actions/secrets":                      []any{obj{"name": "A"}},
+		"orgs/O/actions/secrets":                         []any{obj{"name": "B"}},
 	}}
 }
 
@@ -164,9 +167,25 @@ func TestUnprotected(t *testing.T) {
 
 func TestSecretShadowed(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/actions/secrets"] = obj{"secrets": []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}}
-	f.routes["orgs/O/actions/secrets"] = obj{"secrets": []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}}
+	f.routes["repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
+	f.routes["orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	wantOne(t, collect(t, f, "r"), "secrets-not-shadowed", "SPARKLE_PRIVATE_KEY")
+}
+
+func TestSecretShadowedPastFirstPage(t *testing.T) {
+	f := good()
+	var many []any
+	for i := 0; i < 130; i++ {
+		many = append(many, obj{"name": fmt.Sprintf("S%03d", i)})
+	}
+	f.routes["repos/O/r/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
+	f.routes["orgs/O/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
+	wantOne(t, collect(t, f, "r"), "secrets-not-shadowed", "SPARKLE_PRIVATE_KEY")
+	for _, p := range f.gets {
+		if strings.HasSuffix(p, "/actions/secrets") {
+			t.Fatalf("secrets read by single-page Get: %s", p)
+		}
+	}
 }
 
 func TestCannotVerify403(t *testing.T) {
@@ -271,12 +290,12 @@ func TestSortedByMessage(t *testing.T) {
 
 func TestShadowNeedsBothSides(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/actions/secrets"] = obj{"secrets": []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}}
+	f.routes["repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}
 	f = good()
-	f.routes["orgs/O/actions/secrets"] = obj{"secrets": []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}}
+	f.routes["orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}

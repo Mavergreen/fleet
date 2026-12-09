@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	nt "strings"
 
 	"github.com/Mavergreen/fleet/internal/ghapi"
 )
@@ -83,16 +84,39 @@ func unverifiable(err error) bool {
 func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expected) ([]Finding, error) {
 	var fs []Finding
 	// get reads path into out; ok is false when it could not be verified.
+	cannot := func(path string, err error) (ok bool, rerr error) {
+		if !unverifiable(err) {
+			return false, err
+		}
+		who := "the repo"
+		if nt.HasPrefix(path, "orgs/") {
+			who = "the repo"
+		}
+		fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on " + who})
+		return false, nil
+	}
 	get := func(path string, out any) (ok bool, err error) {
-		err = c.Get(ctx, path, out)
-		if err == nil {
+		if err = c.Get(ctx, path, out); err == nil {
 			return true, nil
 		}
-		if unverifiable(err) {
-			fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on the repo"})
-			return false, nil
+		return cannot(path, err)
+	}
+	secretNames := func(path string) (names []string, ok bool, err error) {
+		err = c.GetPaged(ctx, path, func(raw json.RawMessage) error {
+			var s struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(raw, &s); err != nil {
+				return err
+			}
+			names = append(names, s.Name)
+			return nil
+		})
+		if err == nil {
+			return names, true, nil
 		}
-		return false, err
+		ok, err = cannot(path, err)
+		return nil, ok, err
 	}
 	base := fmt.Sprintf("repos/%s/%s", org, repo)
 
@@ -158,30 +182,23 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		return nil, err
 	}
 
-	var mine, theirs struct {
-		Secrets []struct {
-			Name string `json:"name"`
-		} `json:"secrets"`
-	}
-	ok1, err := get(base+"/actions/secrets", &mine)
+	mine, ok1, err := secretNames(base + "/actions/secrets")
 	if err != nil {
 		return nil, err
 	}
-	ok2, err := get(fmt.Sprintf("orgs/%s/actions/secrets", org), &theirs)
+	theirs, ok2, err := secretNames(fmt.Sprintf("orgs/%s/actions/secrets", org))
 	if err != nil {
 		return nil, err
 	}
-	if ok1 && ok2 && has(mine.Secrets, secretName) && has(theirs.Secrets, secretName) {
+	if ok1 && ok2 && has(mine, secretName) && has(theirs, secretName) {
 		fs = append(fs, Finding{repo, "secrets-not-shadowed", secretName + " is set on the repo and on the org; the repo's copy shadows the org's: delete the repo secret"})
 	}
 	return fs, nil
 }
 
-func has(xs []struct {
-	Name string `json:"name"`
-}, name string) bool {
+func has(xs []string, name string) bool {
 	for _, x := range xs {
-		if x.Name == name {
+		if x == name {
 			return true
 		}
 	}
