@@ -32,6 +32,11 @@
 .Op Ar dir
 .Nm
 .Fl -version
+.Nm
+.Cm audit
+.Fl -shipyard Ar dir
+.Op Fl -json
+.Op Ar repo ...
 .Sh DESCRIPTION
 .Nm
 reads the Mavergreen GitHub organization's public repositories and reports on them.
@@ -100,6 +105,28 @@ Exits 0 when clean, 1 with findings, 2 on a usage error or an unreadable
 A workflow that does not parse, or uses a YAML anchor, alias, custom tag or repeated key, is a
 .Ql workflow-parses
 finding.
+.It Cm audit Fl -shipyard Ar dir Op Ar repo ...
+Reads each repo's live GitHub settings and compares them with what
+.Ql sh dir/setup-family-repo.sh expected
+prints, read-only.
+With no
+.Ar repo ,
+it audits the organization's non-archived repos; a named repo is audited even if archived.
+It also reports a protected
+.Ql main
+that requires a check no run on its head is named, an unprotected
+.Ql main ,
+and
+.Ql SPARKLE_PRIVATE_KEY
+set on both a repo and the organization.
+An endpoint the token cannot read is a
+.Ql cannot-verify
+finding, which needs a token with admin on the repo.
+Each finding prints as
+.Ql repo: rule: message ;
+the fix for a settings difference is
+.Ql sh setup-family-repo.sh settle repo .
+Exits 0 when clean, 1 with findings, 2 on a usage error.
 .El
 .Sh OPTIONS
 .Bl -tag -width Ds
