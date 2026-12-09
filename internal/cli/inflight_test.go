@@ -1,0 +1,119 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/Mavergreen/fleet/internal/ghapi"
+)
+
+type inflightFake struct {
+	ghapi.Client
+	runs  map[string]string // status -> JSON array body; missing status on a missing repo is 404
+	fail  error
+	exist bool
+}
+
+func (f inflightFake) GetPaged(_ context.Context, p string, each func(json.RawMessage) error) error {
+	if f.fail != nil {
+		return f.fail
+	}
+	if !f.exist {
+		return &ghapi.HTTPError{Status: 404, Path: p}
+	}
+	for status, body := range f.runs {
+		if !strings.Contains(p, "status="+status+"&") {
+			continue
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal([]byte(body), &items); err != nil {
+			return err
+		}
+		for _, it := range items {
+			if err := each(it); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func TestInflightUsage(t *testing.T) {
+	for _, args := range [][]string{{"release-in-flight"}, {"release-in-flight", "a", "b"}} {
+		e, _, errb := testEnv()
+		if code := Run(args, e); code != 2 || !strings.Contains(errb.String(), "usage:") {
+			t.Fatalf("%v: code=%d %q", args, code, errb.String())
+		}
+	}
+}
+
+func TestInflightListsRunsAndExits1(t *testing.T) {
+	useClient(t, inflightFake{exist: true, runs: map[string]string{
+		"queued":      `[{"id":7,"status":"queued","event":"push","head_branch":"main","html_url":"https://github.com/o/r/actions/runs/7"}]`,
+		"in_progress": `[{"id":8,"status":"in_progress","event":"workflow_dispatch","head_branch":"main","html_url":"https://github.com/o/r/actions/runs/8"}]`,
+	}})
+	e, out, _ := testEnv()
+	if code := Run([]string{"release-in-flight", "r"}, e); code != 1 {
+		t.Fatalf("code=%d", code)
+	}
+	for _, want := range []string{
+		"push run https://github.com/o/r/actions/runs/7 is queued; a workflow change pushed to main now fails its publish with a 403 -- let it finish\n",
+		"workflow_dispatch run https://github.com/o/r/actions/runs/8 is in_progress; a workflow change pushed to main now fails its publish with a 403 -- let it finish\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %q", want, out.String())
+		}
+	}
+}
+
+func TestInflightJSON(t *testing.T) {
+	useClient(t, inflightFake{exist: true, runs: map[string]string{
+		"queued": `[{"id":7,"status":"queued","event":"push","head_branch":"main","html_url":"u"}]`,
+	}})
+	e, out, _ := testEnv()
+	if code := Run([]string{"--json", "release-in-flight", "r"}, e); code != 1 {
+		t.Fatalf("code=%d", code)
+	}
+	var got struct {
+		Repo       string `json:"repo"`
+		HasRelease bool   `json:"has_release"`
+		Runs       []struct {
+			ID     int64
+			Status string
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Repo != "r" || !got.HasRelease || len(got.Runs) != 1 || got.Runs[0].ID != 7 {
+		t.Fatalf("%v %q", err, out.String())
+	}
+}
+
+func TestInflightNoneExits0(t *testing.T) {
+	useClient(t, inflightFake{exist: true})
+	e, out, _ := testEnv()
+	if code := Run([]string{"release-in-flight", "r"}, e); code != 0 || out.String() != "r: no release run in flight\n" {
+		t.Fatalf("code=%d %q", code, out.String())
+	}
+}
+
+func TestInflightNoReleaseYmlExits0(t *testing.T) {
+	useClient(t, inflightFake{})
+	e, out, _ := testEnv()
+	if code := Run([]string{"release-in-flight", "r"}, e); code != 0 || out.String() != "r: no release.yml\n" {
+		t.Fatalf("code=%d %q", code, out.String())
+	}
+	e, out, _ = testEnv()
+	if code := Run([]string{"--json", "release-in-flight", "r"}, e); code != 0 || !strings.Contains(out.String(), `"has_release":false`) || !strings.Contains(out.String(), `"runs":[]`) {
+		t.Fatalf("code=%d %q", code, out.String())
+	}
+}
+
+func TestInflightAPIErrorReported(t *testing.T) {
+	useClient(t, inflightFake{fail: &ghapi.HTTPError{Status: 500, Path: "p"}})
+	e, out, errb := testEnv()
+	code := Run([]string{"release-in-flight", "r"}, e)
+	if code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), "release-in-flight: ") {
+		t.Fatalf("code=%d %q %q", code, out.String(), errb.String())
+	}
+}

@@ -55,6 +55,7 @@ func commands() []Command {
 		{Name: "graph", Usage: graphArgs, Summary: "which repos build on which", Run: runGraph},
 		{Name: "check", Usage: checkArgs, Summary: "judge a checked-out repo against the conventions, offline", Run: runCheck},
 		{Name: "audit", Usage: auditArgs, Summary: "compare repos' live GitHub settings with shipyard's expected", Run: runAudit},
+		{Name: "release-in-flight", Usage: inflightArgs, Summary: "is a release run queued or in progress, so a workflow push would fail", Run: runInflight},
 	}
 }
 

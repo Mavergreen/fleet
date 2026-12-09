@@ -37,6 +37,10 @@
 .Fl -shipyard Ar dir
 .Op Fl -json
 .Op Ar repo ...
+.Nm
+.Cm release-in-flight
+.Op Fl -json
+.Ar repo
 .Sh DESCRIPTION
 .Nm
 reads the Mavergreen GitHub organization's public repositories and reports on them.
@@ -127,6 +131,24 @@ Each finding prints as
 the fix for a settings difference is
 .Ql sh setup-family-repo.sh settle repo .
 Exits 0 when clean, 1 with findings, 2 on a usage error.
+.It Cm release-in-flight Ar repo
+Says whether
+.Ar repo Ns 's
+.Pa release.yml
+has a run queued or in progress on
+.Ql main ,
+read-only.
+Pushing a workflow change to
+.Ql main
+while one runs makes its publish fail with a 403, so wait for it to finish.
+Each run prints as
+.Ql event run url is status .
+Prints
+.Ql repo: no release run in flight
+or
+.Ql repo: no release.yml
+and exits 0 when there is nothing to wait for.
+Exits 1 with runs listed, or when GitHub cannot be read; 2 on a usage error.
 .El
 .Sh OPTIONS
 .Bl -tag -width Ds
