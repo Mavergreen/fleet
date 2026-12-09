@@ -92,6 +92,7 @@ func Rules() []Rule {
 		{"notes-shipped", notesShipped},
 		{"sdk-names", sdkNames},
 		{"hold-stale", holdStale},
+		{"no-vendored-clone-pinned", noVendoredClonePinned},
 	}
 }
 
