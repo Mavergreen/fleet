@@ -7,11 +7,12 @@ func TestRuleSigningKeyUnexpanded(t *testing.T) {
 		return repo(t, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n" + step})
 	}
 	for name, files := range map[string]map[string]string{
-		"double quoted": {"x.sh": "echo \"$SPARKLE_PRIVATE_KEY\"\n"},
-		"after single":  {"x.sh": "echo 'a' \"$SPARKLE_PRIVATE_KEY\"\n"},
-		"test":          {"x.sh": "[ -n \"$SPARKLE_PRIVATE_KEY\" ]\n"},
-		"braced":        {"scripts/x.sh": "k=${SPARKLE_PRIVATE_KEY:?}\n"},
-		"in tests":      {"tests/x-test.sh": "echo $SPARKLE_PRIVATE_KEY\n"},
+		"double quoted":    {"x.sh": "echo \"$SPARKLE_PRIVATE_KEY\"\n"},
+		"after single":     {"x.sh": "echo 'a' \"$SPARKLE_PRIVATE_KEY\"\n"},
+		"apostrophe in dq": {"x.sh": "echo \"it's $SPARKLE_PRIVATE_KEY\"\n"},
+		"test":             {"x.sh": "[ -n \"$SPARKLE_PRIVATE_KEY\" ]\n"},
+		"braced":           {"scripts/x.sh": "k=${SPARKLE_PRIVATE_KEY:?}\n"},
+		"in tests":         {"tests/x-test.sh": "echo $SPARKLE_PRIVATE_KEY\n"},
 	} {
 		fs := signingKeyUnexpanded(repo(t, files))
 		wantFinding(t, name, fs, "signing-key-unexpanded", "printenv SPARKLE_PRIVATE_KEY")
