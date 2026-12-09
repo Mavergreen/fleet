@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
-	nt "strings"
 
 	"github.com/Mavergreen/fleet/internal/ghapi"
 )
@@ -56,8 +55,23 @@ func Collect(ctx context.Context, c ghapi.Client, org string, repos []string, wa
 		}
 	}
 	var out []Finding
+	var orgSecrets []string
+	orgOK := false
+	if len(repos) > 0 {
+		orgPath := fmt.Sprintf("/orgs/%s/actions/secrets", org)
+		var err error
+		orgSecrets, err = readSecretNames(ctx, m, orgPath)
+		switch {
+		case err == nil:
+			orgOK = true
+		case unverifiable(err):
+			out = append(out, Finding{org, "cannot-verify", orgPath + ": needs a token with admin on the org (admin:org scope); secrets-not-shadowed was skipped for every repo"})
+		default:
+			return nil, err
+		}
+	}
 	for _, r := range repos {
-		fs, err := auditRepo(ctx, m, org, r, want)
+		fs, err := auditRepo(ctx, m, org, r, want, orgSecrets, orgOK)
 		if err != nil {
 			return nil, err
 		}
@@ -81,18 +95,32 @@ func unverifiable(err error) bool {
 	return errors.As(err, &he) && (he.Status == 403 || he.Status == 404)
 }
 
-func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expected) ([]Finding, error) {
+// readSecretNames returns the names of every secret at path.
+func readSecretNames(ctx context.Context, c ghapi.Client, path string) ([]string, error) {
+	var names []string
+	err := c.GetPaged(ctx, path, func(raw json.RawMessage) error {
+		var s struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return err
+		}
+		names = append(names, s.Name)
+		return nil
+	})
+	return names, err
+}
+
+// auditRepo audits one repo; orgSecrets and orgOK are the org's secret
+// names as Collect read them once, and whether they could be read.
+func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expected, orgSecrets []string, orgOK bool) ([]Finding, error) {
 	var fs []Finding
 	// get reads path into out; ok is false when it could not be verified.
 	cannot := func(path string, err error) (ok bool, rerr error) {
 		if !unverifiable(err) {
 			return false, err
 		}
-		who := "the repo"
-		if nt.HasPrefix(path, "/orgs/") {
-			who = "the org (admin:org scope)"
-		}
-		fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on " + who})
+		fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on the repo"})
 		return false, nil
 	}
 	get := func(path string, out any) (ok bool, err error) {
@@ -100,23 +128,6 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 			return true, nil
 		}
 		return cannot(path, err)
-	}
-	secretNames := func(path string) (names []string, ok bool, err error) {
-		err = c.GetPaged(ctx, path, func(raw json.RawMessage) error {
-			var s struct {
-				Name string `json:"name"`
-			}
-			if err := json.Unmarshal(raw, &s); err != nil {
-				return err
-			}
-			names = append(names, s.Name)
-			return nil
-		})
-		if err == nil {
-			return names, true, nil
-		}
-		ok, err = cannot(path, err)
-		return nil, ok, err
 	}
 	base := fmt.Sprintf("/repos/%s/%s", org, repo)
 
@@ -187,16 +198,16 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		return nil, err
 	}
 
-	mine, ok1, err := secretNames(base + "/actions/secrets")
-	if err != nil {
-		return nil, err
-	}
-	theirs, ok2, err := secretNames(fmt.Sprintf("/orgs/%s/actions/secrets", org))
-	if err != nil {
-		return nil, err
-	}
-	if ok1 && ok2 && has(mine, secretName) && has(theirs, secretName) {
-		fs = append(fs, Finding{repo, "secrets-not-shadowed", secretName + " is set on the repo and on the org; the repo's copy shadows the org's: delete the repo secret"})
+	mine, err := readSecretNames(ctx, c, base+"/actions/secrets")
+	switch {
+	case err == nil:
+		if orgOK && has(mine, secretName) && has(orgSecrets, secretName) {
+			fs = append(fs, Finding{repo, "secrets-not-shadowed", secretName + " is set on the repo and on the org; the repo's copy shadows the org's: delete the repo secret"})
+		}
+	default:
+		if _, rerr := cannot(base+"/actions/secrets", err); rerr != nil {
+			return nil, rerr
+		}
 	}
 	return fs, nil
 }

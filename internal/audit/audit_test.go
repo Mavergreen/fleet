@@ -188,13 +188,32 @@ func TestSecretShadowedPastFirstPage(t *testing.T) {
 	}
 }
 
-func TestOrgSecrets403NamesOrg(t *testing.T) {
+func TestOrgSecretsUnreadableReportedOnce(t *testing.T) {
 	f := good()
+	for _, n := range []string{"s", "t"} {
+		for k, v := range good().routes {
+			f.routes[strings.Replace(k, "/O/r", "/O/"+n, 1)] = v
+		}
+	}
 	f.errs = map[string]error{"/orgs/O/actions/secrets": &ghapi.HTTPError{Status: 403}}
-	fs := collect(t, f, "r")
-	wantOne(t, fs, "cannot-verify", "/orgs/O/actions/secrets", "admin on the org", "admin:org")
-	if strings.Contains(fs[0].Msg, "the repo") {
-		t.Fatalf("wrong remedy: %s", fs[0].Msg)
+	fs := collect(t, f, "r", "s", "t")
+	if len(fs) != 1 {
+		t.Fatalf("want exactly one finding, got %v", fs)
+	}
+	want := "/orgs/O/actions/secrets: needs a token with admin on the org (admin:org scope); secrets-not-shadowed was skipped for every repo"
+	if fs[0].Repo != "O" || fs[0].Rule != "cannot-verify" || fs[0].Msg != want {
+		t.Fatalf("got %v", fs[0])
+	}
+	for _, r := range []string{"r", "s", "t"} {
+		found := false
+		for _, c := range f.calls {
+			if c == "/repos/O/"+r+"/actions/secrets" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("repo secrets of %s not read", r)
+		}
 	}
 }
 
