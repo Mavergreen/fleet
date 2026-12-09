@@ -9,7 +9,7 @@ import (
 
 var (
 	signingKeyVar     = regexp.MustCompile(`^\$\{?SPARKLE_PRIVATE_KEY\b`)
-	signingKeySecrets = regexp.MustCompile(`secrets\.SPARKLE_PRIVATE_KEY`)
+	signingKeySecrets = regexp.MustCompile(`(?i)\b(secrets|env)\s*(\.\s*SPARKLE_PRIVATE_KEY\b|\[\s*['"]SPARKLE_PRIVATE_KEY['"]\s*\])`)
 )
 
 // shellExpandsKey: l holds $SPARKLE_PRIVATE_KEY not backslash-escaped and not inside a single-quoted span

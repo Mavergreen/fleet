@@ -32,6 +32,20 @@ func TestRuleSigningKeyUnexpanded(t *testing.T) {
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/ci.yml" || fs[0].Line != 7 {
 		t.Errorf("run: want ci.yml:7, got %v", fs)
 	}
+	for name, expr := range map[string]string{
+		"env context":       "${{ env.SPARKLE_PRIVATE_KEY }}",
+		"bracket single":    "${{ secrets['SPARKLE_PRIVATE_KEY'] }}",
+		"bracket double":    "${{ secrets[\"SPARKLE_PRIVATE_KEY\"] }}",
+		"lowercase secrets": "${{ secrets.sparkle_private_key }}",
+		"uppercase context": "${{ SECRETS.Sparkle_Private_Key }}",
+	} {
+		fs = signingKeyUnexpanded(wf("      - run: sign '" + expr + "'\n"))
+		if len(fs) != 1 {
+			t.Errorf("%s: want one finding, got %v", name, fs)
+		}
+	}
+	wantNone(t, "env other name", signingKeyUnexpanded(wf("      - run: sign \"${{ env.SPARKLE_PRIVATE_KEY_FILE }}\"\n")))
+	wantNone(t, "other context", signingKeyUnexpanded(wf("      - run: sign \"${{ myenv.SPARKLE_PRIVATE_KEY }}\"\n")))
 	fs = signingKeyUnexpanded(wf("      - run: echo '${{ secrets.SPARKLE_PRIVATE_KEY }}'\n"))
 	if len(fs) != 1 {
 		t.Errorf("single-quoted secrets in run: want one finding, got %v", fs)
