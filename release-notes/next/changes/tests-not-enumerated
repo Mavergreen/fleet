@@ -1,0 +1,1 @@
+A build step that runs one named test file is now flagged, since a test nobody adds to the list never runs; run the whole suite with run-repo-tests.sh.
