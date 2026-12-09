@@ -437,3 +437,41 @@ func TestPostRetriedOn429(t *testing.T) {
 		}
 	}
 }
+
+func TestClientJoinsPathWithOrWithoutLeadingSlash(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.RequestURI())
+		mu.Unlock()
+		w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	for _, base := range []string{srv.URL, srv.URL + "/"} {
+		c := New("tok", Options{BaseURL: base})
+		ctx := context.Background()
+		for _, p := range []string{"orgs/O/repos", "/orgs/O/repos"} {
+			if err := c.Get(ctx, p, nil); err != nil {
+				t.Fatalf("Get %q: %v", p, err)
+			}
+			if _, err := c.GetRaw(ctx, p); err != nil {
+				t.Fatalf("GetRaw %q: %v", p, err)
+			}
+			if err := c.Post(ctx, p, nil, nil); err != nil {
+				t.Fatalf("Post %q: %v", p, err)
+			}
+			if err := c.GetPaged(ctx, p+"?per_page=100", func(json.RawMessage) error { return nil }); err != nil {
+				t.Fatalf("GetPaged %q: %v", p, err)
+			}
+		}
+	}
+	for _, g := range got {
+		if g != "/orgs/O/repos" && g != "/orgs/O/repos?per_page=100" {
+			t.Errorf("unexpected request %q", g)
+		}
+	}
+	if len(got) != 16 {
+		t.Errorf("got %d requests, want 16: %q", len(got), got)
+	}
+}

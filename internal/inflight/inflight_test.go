@@ -38,7 +38,7 @@ func (f *fake) Post(context.Context, string, any, any) error   { panic("Post") }
 
 type obj = map[string]any
 
-const runsPath = "repos/O/r/actions/workflows/release.yml/runs?branch=main&per_page=100"
+const runsPath = "/repos/O/r/actions/workflows/release.yml/runs?branch=main&per_page=100"
 
 func run(id int, status, branch string) obj {
 	return obj{"id": id, "status": status, "event": "push", "head_branch": branch, "html_url": "https://x/runs/1"}

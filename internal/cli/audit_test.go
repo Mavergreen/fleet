@@ -16,13 +16,13 @@ type auditFake struct{ ghapi.Client }
 func (auditFake) Get(_ context.Context, p string, out any) error {
 	var body string
 	switch p {
-	case "repos/Mavergreen/r":
+	case "/repos/Mavergreen/r":
 		body = `{"has_issues":false}`
-	case "repos/Mavergreen/r/actions/permissions/workflow":
+	case "/repos/Mavergreen/r/actions/permissions/workflow":
 		body = `{}`
-	case "repos/Mavergreen/r/branches/main/protection":
+	case "/repos/Mavergreen/r/branches/main/protection":
 		body = `{}`
-	case "repos/Mavergreen/r/commits/main/check-runs?per_page=100":
+	case "/repos/Mavergreen/r/commits/main/check-runs?per_page=100":
 		body = `{"check_runs":[]}`
 	default:
 		return &ghapi.HTTPError{Status: 404, Path: p}
@@ -31,7 +31,7 @@ func (auditFake) Get(_ context.Context, p string, out any) error {
 }
 
 func (auditFake) GetPaged(_ context.Context, p string, _ func(json.RawMessage) error) error {
-	if p == "repos/Mavergreen/r/actions/secrets" || p == "orgs/Mavergreen/actions/secrets" {
+	if p == "/repos/Mavergreen/r/actions/secrets" || p == "/orgs/Mavergreen/actions/secrets" {
 		return nil
 	}
 	return &ghapi.HTTPError{Status: 404, Path: p}

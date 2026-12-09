@@ -273,7 +273,8 @@ func backoff(h http.Header, attempt int) time.Duration {
 	return time.Second << uint(attempt)
 }
 
-func (c *client) url(path string) string { return c.base + path }
+// url joins the base and path with exactly one "/", whether or not path has one.
+func (c *client) url(path string) string { return c.base + "/" + strings.TrimLeft(path, "/") }
 
 func (c *client) Get(ctx context.Context, path string, out any) error {
 	b, _, err := c.do(ctx, http.MethodGet, c.url(path), path, nil)

@@ -38,7 +38,7 @@ const secretName = "SPARKLE_PRIVATE_KEY"
 func Collect(ctx context.Context, c ghapi.Client, org string, repos []string, want Expected) ([]Finding, error) {
 	m := ghapi.NewMemo(c)
 	if len(repos) == 0 {
-		err := m.GetPaged(ctx, fmt.Sprintf("orgs/%s/repos?per_page=100", org), func(raw json.RawMessage) error {
+		err := m.GetPaged(ctx, fmt.Sprintf("/orgs/%s/repos?per_page=100", org), func(raw json.RawMessage) error {
 			var r struct {
 				Name     string `json:"name"`
 				Archived bool   `json:"archived"`
@@ -89,7 +89,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 			return false, err
 		}
 		who := "the repo"
-		if nt.HasPrefix(path, "orgs/") {
+		if nt.HasPrefix(path, "/orgs/") {
 			who = "the org (admin:org scope)"
 		}
 		fs = append(fs, Finding{repo, "cannot-verify", path + ": needs a token with admin on " + who})
@@ -118,7 +118,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		ok, err = cannot(path, err)
 		return nil, ok, err
 	}
-	base := fmt.Sprintf("repos/%s/%s", org, repo)
+	base := fmt.Sprintf("/repos/%s/%s", org, repo)
 
 	var live map[string]any
 	ok, err := get(base, &live)
@@ -186,7 +186,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 	if err != nil {
 		return nil, err
 	}
-	theirs, ok2, err := secretNames(fmt.Sprintf("orgs/%s/actions/secrets", org))
+	theirs, ok2, err := secretNames(fmt.Sprintf("/orgs/%s/actions/secrets", org))
 	if err != nil {
 		return nil, err
 	}

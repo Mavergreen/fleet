@@ -64,12 +64,12 @@ type obj = map[string]any
 // good is a fake where repo r is fully conforming.
 func good() *fake {
 	return &fake{routes: map[string]any{
-		"repos/O/r":                                      obj{"has_issues": true, "visibility": "public"},
-		"repos/O/r/actions/permissions/workflow":         obj{"default_workflow_permissions": "read"},
-		"repos/O/r/branches/main/protection":             obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
-		"repos/O/r/commits/main/check-runs?per_page=100": obj{"check_runs": []any{obj{"name": "required (ci)"}, obj{"name": "build"}}},
-		"repos/O/r/actions/secrets":                      []any{obj{"name": "A"}},
-		"orgs/O/actions/secrets":                         []any{obj{"name": "B"}},
+		"/repos/O/r": obj{"has_issues": true, "visibility": "public"},
+		"/repos/O/r/actions/permissions/workflow":         obj{"default_workflow_permissions": "read"},
+		"/repos/O/r/branches/main/protection":             obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
+		"/repos/O/r/commits/main/check-runs?per_page=100": obj{"check_runs": []any{obj{"name": "required (ci)"}, obj{"name": "build"}}},
+		"/repos/O/r/actions/secrets":                      []any{obj{"name": "A"}},
+		"/orgs/O/actions/secrets":                         []any{obj{"name": "B"}},
 	}}
 }
 
@@ -102,31 +102,31 @@ func TestClean(t *testing.T) {
 
 func TestRepoSettingDiffers(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": false, "visibility": "public"}
+	f.routes["/repos/O/r"] = obj{"has_issues": false, "visibility": "public"}
 	wantOne(t, collect(t, f, "r"), "repo-settings", "has_issues: false, want true", "sh setup-family-repo.sh settle r")
 }
 
 func TestRepoSettingStringDiffers(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": true, "visibility": "private"}
+	f.routes["/repos/O/r"] = obj{"has_issues": true, "visibility": "private"}
 	wantOne(t, collect(t, f, "r"), "repo-settings", `visibility: "private", want "public"`)
 }
 
 func TestRepoSettingKindMismatch(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": "true", "visibility": "public"}
+	f.routes["/repos/O/r"] = obj{"has_issues": "true", "visibility": "public"}
 	wantOne(t, collect(t, f, "r"), "repo-settings", "has_issues")
 }
 
 func TestRepoSettingMissingKey(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"visibility": "public"}
+	f.routes["/repos/O/r"] = obj{"visibility": "public"}
 	wantOne(t, collect(t, f, "r"), "repo-settings", "has_issues: missing, want true")
 }
 
 func TestRepoSettingExtraKeysIgnored(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": true, "visibility": "public", "other": 1}
+	f.routes["/repos/O/r"] = obj{"has_issues": true, "visibility": "public", "other": 1}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}
@@ -134,26 +134,26 @@ func TestRepoSettingExtraKeysIgnored(t *testing.T) {
 
 func TestWorkflowSettingDiffers(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/actions/permissions/workflow"] = obj{"default_workflow_permissions": "write"}
+	f.routes["/repos/O/r/actions/permissions/workflow"] = obj{"default_workflow_permissions": "write"}
 	wantOne(t, collect(t, f, "r"), "repo-settings", `default_workflow_permissions: "write", want "read"`, "settle r")
 }
 
 func TestRequiredCheckNotReal(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"build"}}}
-	f.routes["repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "required (ci)"}}}
+	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"build"}}}
+	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "required (ci)"}}}
 	wantOne(t, collect(t, f, "r"), "required-checks-real", "build")
 }
 
 func TestRequiredCheckInChecksList(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"checks": []any{obj{"context": "nope"}}}}
+	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"checks": []any{obj{"context": "nope"}}}}
 	wantOne(t, collect(t, f, "r"), "required-checks-real", "nope")
 }
 
 func TestNoRequiredChecksIsFine(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/branches/main/protection"] = obj{}
+	f.routes["/repos/O/r/branches/main/protection"] = obj{}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}
@@ -161,14 +161,14 @@ func TestNoRequiredChecksIsFine(t *testing.T) {
 
 func TestUnprotected(t *testing.T) {
 	f := good()
-	delete(f.routes, "repos/O/r/branches/main/protection")
+	delete(f.routes, "/repos/O/r/branches/main/protection")
 	wantOne(t, collect(t, f, "r"), "required-checks-real", "main is not protected")
 }
 
 func TestSecretShadowed(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
-	f.routes["orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
+	f.routes["/repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
+	f.routes["/orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	wantOne(t, collect(t, f, "r"), "secrets-not-shadowed", "SPARKLE_PRIVATE_KEY")
 }
 
@@ -178,8 +178,8 @@ func TestSecretShadowedPastFirstPage(t *testing.T) {
 	for i := 0; i < 130; i++ {
 		many = append(many, obj{"name": fmt.Sprintf("S%03d", i)})
 	}
-	f.routes["repos/O/r/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
-	f.routes["orgs/O/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
+	f.routes["/repos/O/r/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
+	f.routes["/orgs/O/actions/secrets"] = append(many, obj{"name": "SPARKLE_PRIVATE_KEY"})
 	wantOne(t, collect(t, f, "r"), "secrets-not-shadowed", "SPARKLE_PRIVATE_KEY")
 	for _, p := range f.gets {
 		if strings.HasSuffix(p, "/actions/secrets") {
@@ -190,9 +190,9 @@ func TestSecretShadowedPastFirstPage(t *testing.T) {
 
 func TestOrgSecrets403NamesOrg(t *testing.T) {
 	f := good()
-	f.errs = map[string]error{"orgs/O/actions/secrets": &ghapi.HTTPError{Status: 403}}
+	f.errs = map[string]error{"/orgs/O/actions/secrets": &ghapi.HTTPError{Status: 403}}
 	fs := collect(t, f, "r")
-	wantOne(t, fs, "cannot-verify", "orgs/O/actions/secrets", "admin on the org", "admin:org")
+	wantOne(t, fs, "cannot-verify", "/orgs/O/actions/secrets", "admin on the org", "admin:org")
 	if strings.Contains(fs[0].Msg, "the repo") {
 		t.Fatalf("wrong remedy: %s", fs[0].Msg)
 	}
@@ -200,29 +200,29 @@ func TestOrgSecrets403NamesOrg(t *testing.T) {
 
 func TestCannotVerify403(t *testing.T) {
 	f := good()
-	f.errs = map[string]error{"repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 403, Path: "x"}}
-	wantOne(t, collect(t, f, "r"), "cannot-verify", "repos/O/r/actions/secrets", "needs a token with admin on the repo")
+	f.errs = map[string]error{"/repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 403, Path: "x"}}
+	wantOne(t, collect(t, f, "r"), "cannot-verify", "/repos/O/r/actions/secrets", "needs a token with admin on the repo")
 }
 
 func TestCannotVerifyOther404(t *testing.T) {
 	f := good()
-	delete(f.routes, "repos/O/r/actions/permissions/workflow")
-	wantOne(t, collect(t, f, "r"), "cannot-verify", "repos/O/r/actions/permissions/workflow")
+	delete(f.routes, "/repos/O/r/actions/permissions/workflow")
+	wantOne(t, collect(t, f, "r"), "cannot-verify", "/repos/O/r/actions/permissions/workflow")
 }
 
 func TestProtection403IsCannotVerify(t *testing.T) {
 	f := good()
-	f.errs = map[string]error{"repos/O/r/branches/main/protection": &ghapi.HTTPError{Status: 403}}
+	f.errs = map[string]error{"/repos/O/r/branches/main/protection": &ghapi.HTTPError{Status: 403}}
 	wantOne(t, collect(t, f, "r"), "cannot-verify", "branches/main/protection")
 }
 
 func TestOtherErrorAborts(t *testing.T) {
 	f := good()
-	f.errs = map[string]error{"repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 500}}
+	f.errs = map[string]error{"/repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 500}}
 	if _, err := Collect(context.Background(), f, "O", []string{"r"}, want); err == nil {
 		t.Fatal("want error")
 	}
-	f.errs = map[string]error{"repos/O/r": errors.New("net down")}
+	f.errs = map[string]error{"/repos/O/r": errors.New("net down")}
 	if _, err := Collect(context.Background(), f, "O", []string{"r"}, want); err == nil {
 		t.Fatal("want error")
 	}
@@ -230,33 +230,33 @@ func TestOtherErrorAborts(t *testing.T) {
 
 func TestOrgListingSkipsArchived(t *testing.T) {
 	f := good()
-	f.routes["orgs/O/repos?per_page=100"] = []any{obj{"name": "r", "archived": false}, obj{"name": "old", "archived": true}}
+	f.routes["/orgs/O/repos?per_page=100"] = []any{obj{"name": "r", "archived": false}, obj{"name": "old", "archived": true}}
 	if fs := collect(t, f); len(fs) != 0 {
 		t.Fatal(fs)
 	}
 	for _, c := range f.calls {
-		if strings.Contains(c, "repos/O/old") {
+		if strings.Contains(c, "/repos/O/old") {
 			t.Fatalf("archived repo audited: %v", f.calls)
 		}
 	}
-	if f.calls[0] != "orgs/O/repos?per_page=100" {
+	if f.calls[0] != "/orgs/O/repos?per_page=100" {
 		t.Fatalf("calls %v", f.calls)
 	}
 }
 
 func TestNamedArchivedRepoIsAudited(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": false, "visibility": "public", "archived": true}
+	f.routes["/repos/O/r"] = obj{"has_issues": false, "visibility": "public", "archived": true}
 	wantOne(t, collect(t, f, "r"), "repo-settings", "has_issues")
 }
 
 func TestKeepsGoingAcrossRepos(t *testing.T) {
 	f := good()
 	for k, v := range good().routes {
-		f.routes[strings.Replace(k, "/r", "/s", 1)] = v
+		f.routes[strings.Replace(k, "/O/r", "/O/s", 1)] = v
 	}
-	f.routes["repos/O/s"] = obj{"has_issues": false, "visibility": "public"}
-	f.routes["repos/O/r"] = obj{"has_issues": true, "visibility": "private"}
+	f.routes["/repos/O/s"] = obj{"has_issues": false, "visibility": "public"}
+	f.routes["/repos/O/r"] = obj{"has_issues": true, "visibility": "private"}
 	fs := collect(t, f, "s", "r")
 	if len(fs) != 2 || fs[0].Repo != "r" || fs[1].Repo != "s" {
 		t.Fatalf("got %v", fs)
@@ -266,12 +266,12 @@ func TestKeepsGoingAcrossRepos(t *testing.T) {
 func TestOrgSecretsReadOnce(t *testing.T) {
 	f := good()
 	for k, v := range good().routes {
-		f.routes[strings.Replace(k, "/r", "/s", 1)] = v
+		f.routes[strings.Replace(k, "/O/r", "/O/s", 1)] = v
 	}
 	collect(t, f, "r", "s")
 	n := 0
 	for _, c := range f.calls {
-		if c == "orgs/O/actions/secrets" {
+		if c == "/orgs/O/actions/secrets" {
 			n++
 		}
 	}
@@ -282,7 +282,7 @@ func TestOrgSecretsReadOnce(t *testing.T) {
 
 func TestSorted(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": false, "visibility": "private"}
+	f.routes["/repos/O/r"] = obj{"has_issues": false, "visibility": "private"}
 	fs := collect(t, f, "r")
 	if len(fs) != 2 || fs[0].Msg > fs[1].Msg {
 		t.Fatalf("got %v", fs)
@@ -291,7 +291,7 @@ func TestSorted(t *testing.T) {
 
 func TestSortedByMessage(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"zed", "alpha"}}}
+	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"zed", "alpha"}}}
 	fs := collect(t, f, "r")
 	if len(fs) != 2 || !strings.Contains(fs[0].Msg, "alpha") {
 		t.Fatalf("got %v", fs)
@@ -300,12 +300,12 @@ func TestSortedByMessage(t *testing.T) {
 
 func TestShadowNeedsBothSides(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
+	f.routes["/repos/O/r/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}
 	f = good()
-	f.routes["orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
+	f.routes["/orgs/O/actions/secrets"] = []any{obj{"name": "SPARKLE_PRIVATE_KEY"}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
 	}
@@ -313,8 +313,8 @@ func TestShadowNeedsBothSides(t *testing.T) {
 
 func TestSortedByRule(t *testing.T) {
 	f := good()
-	f.routes["repos/O/r"] = obj{"has_issues": false, "visibility": "public"}
-	f.errs = map[string]error{"repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 403}}
+	f.routes["/repos/O/r"] = obj{"has_issues": false, "visibility": "public"}
+	f.errs = map[string]error{"/repos/O/r/actions/secrets": &ghapi.HTTPError{Status: 403}}
 	fs := collect(t, f, "r")
 	if len(fs) != 2 || fs[0].Rule != "cannot-verify" {
 		t.Fatalf("got %v", fs)

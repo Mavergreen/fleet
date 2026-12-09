@@ -23,7 +23,7 @@ type Run struct {
 // status at a time. The bool is false when the repo has no release.yml (GitHub
 // answers 404).
 func Runs(ctx context.Context, c ghapi.Client, org, repo string) ([]Run, bool, error) {
-	path := fmt.Sprintf("repos/%s/%s/actions/workflows/release.yml/runs?branch=main&per_page=100", org, repo)
+	path := fmt.Sprintf("/repos/%s/%s/actions/workflows/release.yml/runs?branch=main&per_page=100", org, repo)
 	var list struct {
 		WorkflowRuns []struct {
 			ID         int64  `json:"id"`
