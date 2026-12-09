@@ -39,6 +39,12 @@ func TestRuleTestsNotEnumerated(t *testing.T) {
 		"      - run: sh tests/a.bats?\n",
 		"      - run: sh tests/a.bats[1]\n",
 		"      - run: sh tests/atest.sh\n",
+		"      - run: CCT_STAGE=/ sh tests/smoke-test.sh\n",
+		"      - run: A=1 B=2 bats tests/b.bats\n",
+		"      - run: sh tests/package-test.sh \"$PKG\"\n",
+		"      - run: sh tests/a-test.sh -v\n",
+		"      - run: x=1; sh tests/a-test.sh \"$PKG\" > log\n",
+		"      - run: sh tests/a-test.sh a && sh tests/b-test.sh b\n",
 		"      - run: sh tests/[ab]-test.sh\n",
 		"      - run: sh tests/a-test.sh*\n",
 		"      - run: sh ./mytests/a-test.sh\n",
@@ -47,6 +53,18 @@ func TestRuleTestsNotEnumerated(t *testing.T) {
 		"      - name: tests/a-test.sh\n",
 	} {
 		wantNone(t, run, testsNotEnumerated(ci(run)))
+	}
+	for run, n := range map[string]int{
+		"      - run: sh tests/a-test.sh > log 2>&1 || rc=$?\n":   1,
+		"      - run: sh tests/a-test.sh 2>/dev/null\n":           1,
+		"      - run: sh tests/a-test.sh && sh tests/b-test.sh\n": 2,
+		"      - run: X=1; sh tests/a-test.sh | tee log\n":        1,
+		"      - run: if sh tests/a-test.sh; then echo ok; fi\n":  1,
+		"      - run: sh tests/a-test.sh < in\n":                  1,
+	} {
+		if fs := testsNotEnumerated(ci(run)); len(fs) != n {
+			t.Errorf("%q: want %d findings, got %v", run, n, fs)
+		}
 	}
 	gf := ci("      - run: sh tests/a-test.sh\n")
 	gf.Name, gf.Grandfathered = "widget", []string{"tests-enumerated widget .github/workflows/ci.yml"}

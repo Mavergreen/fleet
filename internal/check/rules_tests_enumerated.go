@@ -33,6 +33,9 @@ func testsNotEnumerated(r *Repo) []Finding {
 						if e := m[5]; e < len(l) && strings.IndexByte("*?[", l[e]) >= 0 {
 							continue
 						}
+						if !bareCommand(l, m[4], m[5]) {
+							continue
+						}
 						file := l[m[4]:m[5]]
 						msg := file + " runs one test file by name, and a test nobody adds here never runs; run the suite with sh \"$SHIPYARD_SCRIPTS/run-repo-tests.sh\""
 						warn := r.grandfathered("tests-enumerated", w.Path)
@@ -46,4 +49,30 @@ func testsNotEnumerated(r *Repo) []Finding {
 		})
 	}
 	return out
+}
+
+var (
+	cmdSep      = regexp.MustCompile(`;|&&|\|\|?|\n`)
+	redirection = regexp.MustCompile(`[0-9]*(>>?|<)&?\s*\S+`)
+	assignment  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+)
+
+// bareCommand: the test file at l[s:e] is run with no NAME=value before it and no argument after it, so the suite
+// runner can run it; one handed a built artifact is wired to it on purpose.
+func bareCommand(l string, s, e int) bool {
+	start, end := 0, len(l)
+	for _, m := range cmdSep.FindAllStringIndex(l, -1) {
+		if m[1] <= s {
+			start = m[1]
+		} else if m[0] >= e {
+			end = m[0]
+			break
+		}
+	}
+	for _, w := range strings.Fields(l[start:s]) {
+		if assignment.MatchString(w) {
+			return false
+		}
+	}
+	return strings.TrimSpace(redirection.ReplaceAllString(l[e:end], "")) == ""
 }
