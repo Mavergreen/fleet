@@ -120,9 +120,9 @@ func repoName(root string) string {
 	return u[strings.LastIndexAny(u, "/:")+1:]
 }
 
-// own is the tracked files outside every tree INGREDIENTS.md declares vendored ("- vendored:<path>: ..."),
+// Own is the tracked files outside every tree INGREDIENTS.md declares vendored ("- vendored:<path>: ..."),
 // as shipyard's lib/vendored.sh filters them: a vendored upstream tree is not the repo's own to judge.
-func (r *Repo) own() []string {
+func (r *Repo) Own() []string {
 	var vendored []string
 	for _, d := range r.Deviations() {
 		if d.Check == "vendored" {

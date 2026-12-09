@@ -17,7 +17,7 @@ func upstreamVersionNotHardcoded(r *Repo) []Finding {
 		return nil
 	}
 	var out []Finding
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if !strings.HasPrefix(f, "tests/") && !strings.HasPrefix(f, "test/") || !testScript(f) {
 			continue
 		}
@@ -38,7 +38,7 @@ func upstreamVersionNotHardcoded(r *Repo) []Finding {
 
 // hasUpstream: only a port, or a repo with no ## Versioning, has an external upstream version.
 func (r *Repo) hasUpstream() bool {
-	schemes := r.versioningSchemes()
+	schemes := r.VersioningSchemes()
 	if len(schemes) == 0 {
 		return true
 	}

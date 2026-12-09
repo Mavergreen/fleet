@@ -376,7 +376,7 @@ func hostTools(r *Repo) []Finding {
 	}
 	var out, undeclared []Finding
 	agnostic, macOnly, unknownTemplate := 0, 0, ""
-	for _, p := range r.own() {
+	for _, p := range r.Own() {
 		if strings.HasPrefix(p, "scripts/templates/") {
 			continue
 		}

@@ -18,7 +18,7 @@ var oldSdkName = regexp.MustCompile(`(mavergreen/|longboat\.|requires[ =]+|insta
 // install as sdk10-9 and sdk11-3, and a path to the old name finds nothing on a fresh host.
 func sdkNames(r *Repo) []Finding {
 	var out []Finding
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if strings.HasPrefix(f, "release-notes/") {
 			continue
 		}

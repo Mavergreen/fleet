@@ -1,0 +1,5 @@
+name: conventions
+on: [push]
+jobs:
+  conventions:
+    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1

@@ -1,0 +1,18 @@
+name: release
+on:
+  push:
+    branches: [main]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - run: sh build/build.sh --product alpha
+      - name: Notes
+        run: |
+          set -eu
+          # spec: internal/drift/drift_test.go notes for alpha
+          V="${{ x }}"
+          sh "$SHIPYARD_SCRIPTS/release-notes.sh" --version "$V" --product alpha \
+            --out dist/alpha-$V.pkg --title "alpha for Mavericks"

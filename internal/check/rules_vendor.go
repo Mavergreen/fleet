@@ -10,7 +10,7 @@ func noVendoredClonePinned(r *Repo) []Finding {
 		return nil
 	}
 	var out []Finding
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if path.Base(f) != "clone_pinned.sh" {
 			continue
 		}

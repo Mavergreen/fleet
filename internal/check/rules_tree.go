@@ -66,7 +66,7 @@ func noCommittedVersion(r *Repo) []Finding {
 
 // upstreamVersionSource: something supplies the upstream version: UPSTREAM_VERSION, or a derive script.
 func upstreamVersionSource(r *Repo) []Finding {
-	schemes := r.versioningSchemes()
+	schemes := r.VersioningSchemes()
 	sources := []string{"UPSTREAM_VERSION", "build/derive-upstream-version.sh", "scripts/derive-upstream-version.sh"}
 	need := len(schemes) == 0
 	for _, s := range schemes {
@@ -89,9 +89,9 @@ func upstreamVersionSource(r *Repo) []Finding {
 		Msg: "no UPSTREAM_VERSION and nothing to derive one — a port's version, and that of a repo with no ## Versioning, is its upstream's; commit UPSTREAM_VERSION (bare x.y.z or a date), or add build/derive-upstream-version.sh"}}
 }
 
-// versioningSchemes is each "## Versioning" entry's scheme and any upstream file, "port VERSION.txt"
+// VersioningSchemes is each "## Versioning" entry's scheme and any upstream file, "port VERSION.txt"
 // or "semver", in versioning.sh's grammar; versioning-declared judges the entries.
-func (r *Repo) versioningSchemes() []string {
+func (r *Repo) VersioningSchemes() []string {
 	var out []string
 	in := false
 	for _, l := range strings.Split(r.Ingredients, "\n") {
@@ -158,7 +158,7 @@ func buildOutputIgnored(r *Repo) []Finding {
 		return nil
 	}
 	lines := r.ciLines()
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if strings.HasSuffix(f, ".sh") {
 			lines = append(lines, strings.Split(string(r.read(f)), "\n")...)
 		}
@@ -201,7 +201,7 @@ var registryRead = regexp.MustCompile(`\.cmake/packages`)
 // nothing writes any more. tests/ may name it to prove it gone; a comment is prose, not a read.
 func noUserPackageRegistry(r *Repo) []Finding {
 	var out []Finding
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if strings.HasPrefix(f, "tests/") {
 			continue
 		}
@@ -270,7 +270,7 @@ func superpowersIgnored(r *Repo) []Finding {
 			}
 		}
 	}
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		if !strings.HasPrefix(f, ".superpowers/") && backlogFile.MatchString(f) {
 			out = append(out, Finding{Rule: rule, Path: f, Msg: f + " is a tracked backlog, which is never committed; move its entries into QUEUE.md under the gitignored .superpowers/, git rm " + f + ", and write inline the reason any tracked file cited one of its entries for"})
 		}

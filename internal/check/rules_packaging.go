@@ -17,7 +17,7 @@ import (
 // wildcard names one path from the root.
 func (r *Repo) sources(pats ...string) []string {
 	var out []string
-	for _, f := range r.own() {
+	for _, f := range r.Own() {
 		for _, p := range pats {
 			if shellGlob(p, f) {
 				out = append(out, f)
