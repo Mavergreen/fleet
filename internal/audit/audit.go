@@ -168,7 +168,12 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 			for _, k := range prot.RequiredStatusChecks.Checks {
 				required = append(required, k.Context)
 			}
+			seen := map[string]bool{}
 			for _, name := range required {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
 				if !real[name] {
 					fs = append(fs, Finding{repo, "required-checks-real", fmt.Sprintf("main requires %q, but no check run on main's head is named that; protection can never be satisfied", name)})
 				}

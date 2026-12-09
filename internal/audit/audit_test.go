@@ -320,3 +320,12 @@ func TestSortedByRule(t *testing.T) {
 		t.Fatalf("got %v", fs)
 	}
 }
+
+func TestContextInBothProtectionFormsIsOneFinding(t *testing.T) {
+	f := good()
+	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{
+		"contexts": []any{"nope"},
+		"checks":   []any{obj{"context": "nope"}},
+	}}
+	wantOne(t, collect(t, f, "r"), "required-checks-real", "nope")
+}
