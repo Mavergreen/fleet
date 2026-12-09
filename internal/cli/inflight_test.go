@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"testing"
 
@@ -16,28 +17,31 @@ type inflightFake struct {
 	exist bool
 }
 
-func (f inflightFake) GetPaged(_ context.Context, p string, each func(json.RawMessage) error) error {
+func (f inflightFake) Get(_ context.Context, p string, out any) error {
 	if f.fail != nil {
 		return f.fail
 	}
 	if !f.exist {
 		return &ghapi.HTTPError{Status: 404, Path: p}
 	}
-	for status, body := range f.runs {
-		if !strings.Contains(p, "status="+status+"&") {
-			continue
-		}
+	statuses := make([]string, 0, len(f.runs))
+	for status := range f.runs {
+		statuses = append(statuses, status)
+	}
+	sort.Strings(statuses)
+	var all []json.RawMessage
+	for _, status := range statuses {
 		var items []json.RawMessage
-		if err := json.Unmarshal([]byte(body), &items); err != nil {
+		if err := json.Unmarshal([]byte(f.runs[status]), &items); err != nil {
 			return err
 		}
-		for _, it := range items {
-			if err := each(it); err != nil {
-				return err
-			}
-		}
+		all = append(all, items...)
 	}
-	return nil
+	b, err := json.Marshal(map[string]any{"workflow_runs": all})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
 }
 
 func TestInflightUsage(t *testing.T) {

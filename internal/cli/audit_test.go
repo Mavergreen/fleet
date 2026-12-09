@@ -24,12 +24,17 @@ func (auditFake) Get(_ context.Context, p string, out any) error {
 		body = `{}`
 	case "repos/Mavergreen/r/commits/main/check-runs?per_page=100":
 		body = `{"check_runs":[]}`
-	case "repos/Mavergreen/r/actions/secrets", "orgs/Mavergreen/actions/secrets":
-		body = `{"secrets":[]}`
 	default:
 		return &ghapi.HTTPError{Status: 404, Path: p}
 	}
 	return json.Unmarshal([]byte(body), out)
+}
+
+func (auditFake) GetPaged(_ context.Context, p string, _ func(json.RawMessage) error) error {
+	if p == "repos/Mavergreen/r/actions/secrets" || p == "orgs/Mavergreen/actions/secrets" {
+		return nil
+	}
+	return &ghapi.HTTPError{Status: 404, Path: p}
 }
 
 func stubShipyard(t *testing.T) string {
