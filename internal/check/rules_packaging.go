@@ -80,17 +80,20 @@ func mscCanonical(r *Repo) []Finding {
 	}
 	var out []Finding
 	for _, f := range []string{"build/msc.sh", "msc.sh"} {
-		if !r.isTracked(f) || r.deviated("msc-template", f) {
+		if !r.isTracked(f) {
 			continue
 		}
 		tmpl := filepath.Join(r.Shipyard, "templates", "msc.sh")
 		want, err := os.ReadFile(tmpl)
 		if r.Shipyard == "" || err != nil {
+			if r.deviated("msc-template", f) {
+				continue
+			}
 			return append(out, Finding{Rule: "msc-canonical", Path: f,
 				Msg: "cannot find shipyard's canonical msc.sh at " + tmpl + " to compare " + f + " with; pass --shipyard DIR (shipyard's scripts directory), set SHIPYARD_SCRIPTS, or install shipyard"})
 		}
 		have := r.read(f)
-		if bytes.Equal(have, want) {
+		if bytes.Equal(have, want) || r.deviated("msc-template", f) {
 			continue
 		}
 		hl, wl := strings.Split(string(have), "\n"), strings.Split(string(want), "\n")
@@ -137,13 +140,16 @@ func pkgStaged(r *Repo) []Finding {
 			Msg: "staged-by:" + d.Glob + " is declared, but " + pin + " is not a tracked, non-empty file -- the library is not a pinned ingredient, so nothing says its build stages this pkg; pin the library's release in " + pin + ", or remove the staged-by:" + d.Glob + " deviation from INGREDIENTS.md"})
 	}
 	builds, _, _ := r.pkgBuild()
-	if builds == "" || stagedBy != "" || r.deviated("product-layout", releaseKey) {
+	if builds == "" || stagedBy != "" {
 		return out
 	}
 	for _, f := range outsideTests(r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt"), false) {
 		if firstLine(r.liveLines(f, false), stageCall) >= 0 {
 			return out
 		}
+	}
+	if r.deviated("product-layout", releaseKey) {
+		return out
 	}
 	return append(out, Finding{Rule: "pkg-staged", Path: ".github/workflows",
 		Msg: "this repo builds a .pkg (" + builds + ") but never calls stage_product.sh -- its install scripts and manifest are hand-rolled; stage the product under usr/local/mavergreen/<name>/ and call $SHIPYARD_SCRIPTS/stage_product.sh (see the conventions skill, 'Install layout'), declare '- staged-by:<library>: <reason>' if a pinned library's build calls it (components/<library>/version), or declare '- product-layout: <reason>' under INGREDIENTS.md's ## Conformance deviations"})
@@ -153,7 +159,7 @@ func pkgStaged(r *Repo) []Finding {
 // from which every feed URL and updater identity is derived.
 func pkgRegistered(r *Repo) []Finding {
 	gr := os.Getenv("GITHUB_REPOSITORY")
-	if r.releaseYml() == nil || gr == "" || r.deviated("product-layout", releaseKey) {
+	if r.releaseYml() == nil || gr == "" {
 		return nil
 	}
 	builds, publishes, _ := r.pkgBuild()
@@ -164,6 +170,9 @@ func pkgRegistered(r *Repo) []Finding {
 	reg := filepath.Join(r.Shipyard, "product-names")
 	b, err := os.ReadFile(reg)
 	if r.Shipyard == "" || err != nil {
+		if r.deviated("product-layout", releaseKey) {
+			return nil
+		}
 		return []Finding{{Rule: "pkg-registered", Path: releaseKey,
 			Msg: "cannot read shipyard's registry at " + reg + " to look up " + name + "; pass --shipyard DIR (shipyard's scripts directory), set SHIPYARD_SCRIPTS, or install shipyard"}}
 	}
@@ -171,6 +180,9 @@ func pkgRegistered(r *Repo) []Finding {
 		if w := strings.Fields(l); len(w) >= 3 && !strings.HasPrefix(w[0], "#") && w[2] == name {
 			return nil
 		}
+	}
+	if r.deviated("product-layout", releaseKey) {
+		return nil
 	}
 	return []Finding{{Rule: "pkg-registered", Path: releaseKey,
 		Msg: "this repo builds a .pkg (" + builds + "), but shipyard's scripts/product-names assigns no product to " + name + "; register its short names with this repo in scripts/product-names, or rename the repo to the one registered; a repo whose release publishes no pkg, holding pkg-building code for others to run, declares '- pkg-builder-library: <reason>' under INGREDIENTS.md's ## Conformance deviations"}}

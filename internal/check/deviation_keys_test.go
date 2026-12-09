@@ -103,6 +103,13 @@ func TestEveryConsultedKeyHonoured(t *testing.T) {
 			if fs := hardFindings(c.run(r), c.rule); len(fs) != 0 {
 				t.Errorf("%q does not silence %s: %v", line, c.rule, fs)
 			}
+			glob := c.glob
+			if glob == "" {
+				glob = "*"
+			}
+			if !r.used[c.key+":"+glob] {
+				t.Errorf("%q silences %s but is not marked used", line, c.rule)
+			}
 		})
 	}
 	for _, k := range consultedKeys {

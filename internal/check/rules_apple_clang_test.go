@@ -20,6 +20,7 @@ func TestRuleAppleClangDeclared(t *testing.T) {
 		"include":         {"Mavericks.cmake", "include(RequireAppleClang)\n"},
 		"workflow run":    {".github/workflows/ci.yml", "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: CC=/usr/bin/clang make\n"},
 		"other path":      {"build/y.sh", "CC=clang\n"},
+		"xcrun find":      {"build/x.sh", "printf '%s' \"$(xcrun -f clang)\" \"$(xcrun --find clang++)\"\n"},
 	} {
 		files := map[string]string{c.path: c.body}
 		if name == "other path" {
@@ -49,7 +50,7 @@ func TestRuleAppleClangDeclared(t *testing.T) {
 		"clang++22":   {"x.sh": "CXX=clang++22\n"},
 		"filename":    {"CMakeLists.txt": "set(FILES RequireAppleClang.cmake)\n"},
 		"step name":   {".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - name: no /usr/bin/clang\n        run: true\n"},
-		"clang22":     {"x.sh": "CC=clang22\nxcrun clang22\n"},
+		"clang22":     {"x.sh": "CC=clang22\nxcrun clang22\nxcrun -f clang22\nxcrun --find clang-22\n"},
 		"env path":    {"x.sh": "$CLANG22/bin/clang -c a.c\n"},
 		"shipyard":    {"x.sh": "shipyard-clang -c a.c\n"},
 		"comment":     {"x.sh": "# CC=/usr/bin/clang\n"},

@@ -98,6 +98,7 @@ func Rules() []Rule {
 		{"signing-key-unexpanded", signingKeyUnexpanded},
 		{"release-decision-used", releaseDecisionUsed},
 		{"apple-clang-declared", appleClangDeclared},
+		{"deviation-unused", deviationUnused},
 	}
 }
 
@@ -124,6 +125,7 @@ func run(r *Repo, rules []Rule, only []string) []Finding {
 	for _, n := range only {
 		want[n] = true
 	}
+	r.fullRun, r.used = len(only) == 0, nil
 	var out []Finding
 	for _, rule := range rules {
 		if len(only) > 0 && !want[rule.Name] {

@@ -1,0 +1,1 @@
+Fleet's check now warns when a repo declares an exception to the conventions that no longer excuses anything.

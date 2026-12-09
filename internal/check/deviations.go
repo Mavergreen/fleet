@@ -11,6 +11,8 @@ import (
 // read as shipyard's scripts/deviations.sh reads it: the glob runs to the first ": ".
 type Deviation struct {
 	Check, Glob, Reason string
+	// Line is the declaration's line in INGREDIENTS.md.
+	Line int
 }
 
 var deviationLine = regexp.MustCompile(`^- *([a-z][a-z0-9_-]*)(:[^ ]*?)? *: (.*)$`)
@@ -18,12 +20,13 @@ var deviationLine = regexp.MustCompile(`^- *([a-z][a-z0-9_-]*)(:[^ ]*?)? *: (.*)
 // Deviations lists the repo's declared deviations; a line with no reason is skipped (deviations.sh
 // refuses it, and that refusal is its own check).
 func (r *Repo) Deviations() []Deviation {
-	m := deviationsSection.FindStringSubmatch(r.Ingredients)
+	m := deviationsSection.FindStringSubmatchIndex(r.Ingredients)
 	if m == nil {
 		return nil
 	}
+	first := strings.Count(r.Ingredients[:m[2]], "\n") + 1
 	var out []Deviation
-	for _, l := range strings.Split(m[1], "\n") {
+	for i, l := range strings.Split(r.Ingredients[m[2]:m[3]], "\n") {
 		d := deviationLine.FindStringSubmatch(strings.TrimRight(l, " \t\r"))
 		if d == nil || strings.TrimSpace(d[3]) == "" {
 			continue
@@ -32,7 +35,7 @@ func (r *Repo) Deviations() []Deviation {
 		if d[2] != "" {
 			g = d[2][1:]
 		}
-		out = append(out, Deviation{Check: d[1], Glob: g, Reason: d[3]})
+		out = append(out, Deviation{Check: d[1], Glob: g, Reason: d[3], Line: first + i})
 	}
 	return out
 }
@@ -56,14 +59,20 @@ func shellGlob(glob, s string) bool {
 	return ok
 }
 
-// deviated reports whether a declared deviation of check covers key.
+// deviated reports whether a declared deviation of check covers key, and marks every one that does
+// used: a rule asks only once it has a finding the declaration would silence.
 func (r *Repo) deviated(check, key string) bool {
+	hit := false
 	for _, d := range r.Deviations() {
 		if d.Check == check && shellGlob(d.Glob, key) {
-			return true
+			if r.used == nil {
+				r.used = map[string]bool{}
+			}
+			r.used[d.Check+":"+d.Glob] = true
+			hit = true
 		}
 	}
-	return false
+	return hit
 }
 
 // grandfathered reports whether shipyard's conventions-grandfathered names "<check> <repo> <key>".

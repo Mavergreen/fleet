@@ -40,6 +40,10 @@ type Repo struct {
 	// Shipyard is shipyard's scripts directory, for its msc.sh template and product-names registry;
 	// "" when none was found.
 	Shipyard string
+	// used holds each declared deviation ("<check>:<glob>") that silenced a finding this run.
+	used map[string]bool
+	// fullRun is whether this run runs every rule, so an unused declaration is unused everywhere.
+	fullRun bool
 }
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}

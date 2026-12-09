@@ -7,7 +7,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var appleClang = regexp.MustCompile(`/usr/bin/clang(\+\+)?\b|\bxcrun +clang\b|\bRequireAppleClang\b|\b(CC|CXX)=clang(\+\+)?([[:space:]"';]|$)`)
+var appleClang = regexp.MustCompile(`/usr/bin/clang(\+\+)?\b|\bxcrun +clang\b|\bxcrun +(-f|-find|--find) +clang(\+\+)?([^A-Za-z0-9_.+-]|$)|\bRequireAppleClang\b|\b(CC|CXX)=clang(\+\+)?([[:space:]"';]|$)`)
 
 // namesAppleClang: l has an Apple clang use; RequireAppleClang.cmake is a filename, not a use.
 func namesAppleClang(l string) bool {
@@ -38,19 +38,24 @@ func appleClangDeclared(r *Repo) []Finding {
 		isWorkflow[w.Path] = true
 	}
 	for _, f := range outsideTests(r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt", "CMakePresets.json"), true) {
-		if isWorkflow[f] || r.deviated("apple-clang", f) {
+		if isWorkflow[f] {
 			continue
 		}
+		var hits []int
 		for i, l := range r.liveLines(f, false) {
 			if namesAppleClang(l) {
-				add(f, i+1)
+				hits = append(hits, i+1)
 			}
+		}
+		if len(hits) == 0 || r.deviated("apple-clang", f) {
+			continue
+		}
+		for _, n := range hits {
+			add(f, n)
 		}
 	}
 	for _, w := range r.Workflows {
-		if r.deviated("apple-clang", w.Path) {
-			continue
-		}
+		var hits []int
 		walkKey(w.Root, "steps", func(steps *yaml.Node) {
 			for _, s := range steps.Content {
 				run := get(s, "run")
@@ -63,11 +68,17 @@ func appleClangDeclared(r *Repo) []Finding {
 				}
 				for i, l := range strings.Split(run.Value, "\n") {
 					if !strings.HasPrefix(strings.TrimSpace(l), "#") && namesAppleClang(l) {
-						add(w.Path, first+i)
+						hits = append(hits, first+i)
 					}
 				}
 			}
 		})
+		if len(hits) == 0 || r.deviated("apple-clang", w.Path) {
+			continue
+		}
+		for _, n := range hits {
+			add(w.Path, n)
+		}
 	}
 	return out
 }

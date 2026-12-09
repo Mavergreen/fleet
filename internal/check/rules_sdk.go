@@ -19,11 +19,11 @@ var oldSdkName = regexp.MustCompile(`(mavergreen/|longboat\.|requires[ =]+|insta
 func sdkNames(r *Repo) []Finding {
 	var out []Finding
 	for _, f := range r.own() {
-		if strings.HasPrefix(f, "release-notes/") || r.excused("sdk-names", f) {
+		if strings.HasPrefix(f, "release-notes/") {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
-		if err != nil || !bytes.Contains(b, []byte("sdk1")) || bytes.IndexByte(b, 0) >= 0 || !oldSdkName.Match(b) {
+		if err != nil || !bytes.Contains(b, []byte("sdk1")) || bytes.IndexByte(b, 0) >= 0 || !oldSdkName.Match(b) || r.excused("sdk-names", f) {
 			continue
 		}
 		for i, l := range strings.Split(string(b), "\n") {

@@ -46,12 +46,15 @@ func launcherOnly(r *Repo) []Finding {
 	}
 	var out []Finding
 	unit := func(f string, first int, text string) {
-		if r.deviated("shipyard-cmake-only", f) {
-			return
-		}
+		var found []Finding
+		defer func() {
+			if len(found) > 0 && !r.deviated("shipyard-cmake-only", f) {
+				out = append(out, found...)
+			}
+		}()
 		lines := strings.Split(text, "\n")
 		report := func(i int) {
-			out = append(out, Finding{Rule: "launcher-only", Path: f, Line: first + i,
+			found = append(found, Finding{Rule: "launcher-only", Path: f, Line: first + i,
 				Msg: "runs plain cmake/ctest/cpack: " + clip(strings.TrimSpace(lines[i]), 70) + "; use shipyard-cmake / shipyard-ctest / shipyard-cpack -- the launchers use the pinned cmake product; macOS refuses foreign or too-old cmakes"})
 		}
 		words, ok := commandWords(lines)

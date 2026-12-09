@@ -244,7 +244,7 @@ func macosJobGated(r *Repo) []Finding {
 		keys, vals := pairs(get(w.Root, "jobs"))
 		for i, j := range vals {
 			name := keys[i].Value
-			if !onMacos(j) || r.deviated("macos-ungated", file+":"+name) {
+			if !onMacos(j) {
 				continue
 			}
 			needs := map[string]bool{}
@@ -257,7 +257,7 @@ func macosJobGated(r *Repo) []Finding {
 					ok = true
 				}
 			}
-			if !ok {
+			if !ok && !r.deviated("macos-ungated", file+":"+name) {
 				out = append(out, Finding{Rule: "macos-job-gated", Path: w.Path, Line: keys[i].Line,
 					Msg: "macOS job " + name + " can run in a run that publishes nothing; give it if: needs.<J>.outputs.publish == 'yes' for a job J it needs, or declare - macos-ungated:" + file + ":" + name + ": <reason>"})
 			}

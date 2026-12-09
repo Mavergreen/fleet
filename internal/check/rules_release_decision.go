@@ -16,9 +16,7 @@ func releaseDecisionUsed(r *Repo) []Finding {
 	const msg = "calls release-needed.sh directly, which skips releases the rest of the decision would make; decide with sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product <short> --repo \"$GITHUB_REPOSITORY\""
 	var out []Finding
 	for _, w := range r.Workflows {
-		if r.deviated("release-decision", w.Path) {
-			continue
-		}
+		var found []Finding
 		walkKey(w.Root, "steps", func(steps *yaml.Node) {
 			for _, s := range steps.Content {
 				run := get(s, "run")
@@ -35,11 +33,14 @@ func releaseDecisionUsed(r *Repo) []Finding {
 						if warn {
 							m += " (grandfathered: release-decision " + r.Name + " " + w.Path + ")"
 						}
-						out = append(out, Finding{Rule: rule, Path: w.Path, Line: first + i, Warn: warn, Msg: m})
+						found = append(found, Finding{Rule: rule, Path: w.Path, Line: first + i, Warn: warn, Msg: m})
 					}
 				}
 			}
 		})
+		if len(found) > 0 && !r.deviated("release-decision", w.Path) {
+			out = append(out, found...)
+		}
 	}
 	return out
 }
