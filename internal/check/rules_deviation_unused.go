@@ -13,7 +13,7 @@ func deviationUnused(r *Repo) []Finding {
 	var out []Finding
 	for _, d := range r.Deviations() {
 		k := d.Check + ":" + d.Glob
-		if !consulted[d.Check] || r.used[k] {
+		if !consulted[d.Check] || shellAlsoConsults[d.Check] || r.unjudged[d.Check] || r.used[k] {
 			continue
 		}
 		out = append(out, Finding{Rule: "deviation-unused", Path: "INGREDIENTS.md", Line: d.Line, Warn: true,

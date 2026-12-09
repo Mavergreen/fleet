@@ -142,6 +142,10 @@ next:
 	return out
 }
 
+// shellAlsoConsults is every consulted key a shipyard script also reads to excuse something, so a
+// declaration may be used where deviation-unused cannot see; none does today.
+var shellAlsoConsults = map[string]bool{}
+
 // consultedKeys is every deviation check a Go rule consults through deviated or excused;
 // TestConsultedKeysMatchSources keeps it equal to the literals in the rules' sources.
 var consultedKeys = []string{

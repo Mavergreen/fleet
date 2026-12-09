@@ -38,20 +38,21 @@ func TestRuleDeviationUnused(t *testing.T) {
 // TestDeviationUnusedAsksOnlyOnAHit: a rule that consults a declaration before it knows of a
 // violation would mark it used; each declaration here covers what breaks nothing.
 func TestDeviationUnusedAsksOnlyOnAHit(t *testing.T) {
-	t.Setenv("GITHUB_REPOSITORY", "")
+	names := map[string]string{"product-names": "# name repo columns\ngadget dev.mavergreen.gadget gadget-repo\n"}
 	for _, c := range []struct {
 		name, line string
 		files      map[string]string
 		shipyard   map[string]string
+		env        string
 	}{
-		{"apple-clang file", "apple-clang:build/x.sh", map[string]string{"build/x.sh": "true\n"}, nil},
-		{"apple-clang workflow", "apple-clang:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}, nil},
-		{"shipyard-cmake-only", "shipyard-cmake-only:build/b.sh", map[string]string{"build/b.sh": "#!/bin/sh\nshipyard-cmake -S . -B b\n"}, nil},
-		{"msc-template", "msc-template:build/msc.sh", map[string]string{"build/msc.sh": "#!/bin/sh\n"}, map[string]string{"templates/msc.sh": "#!/bin/sh\n"}},
-		{"product-layout", "product-layout:" + releaseKey, map[string]string{"build/package.sh": "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_product.sh\"\npkgbuild --root stage out.pkg\n"}, nil},
-		{"release-decision", "release-decision:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-decision.sh\"\n"}, nil},
-		{"sdk-names", "sdk-names:build/x.sh", map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk10-9\n"}, nil},
-		{"macos-ungated", "macos-ungated:release.yml:modern-smoke", map[string]string{".github/workflows/release.yml": gated}, nil},
+		{"apple-clang file", "apple-clang:build/x.sh", map[string]string{"build/x.sh": "true\n"}, nil, ""},
+		{"apple-clang workflow", "apple-clang:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}, nil, ""},
+		{"shipyard-cmake-only", "shipyard-cmake-only:build/b.sh", map[string]string{"build/b.sh": "#!/bin/sh\nshipyard-cmake -S . -B b\n"}, nil, ""},
+		{"msc-template", "msc-template:build/msc.sh", map[string]string{"build/msc.sh": "#!/bin/sh\n"}, map[string]string{"templates/msc.sh": "#!/bin/sh\n"}, ""},
+		{"product-layout", "product-layout:" + releaseKey, map[string]string{"build/package.sh": "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_product.sh\"\npkgbuild --root stage out.pkg\n"}, names, "o/gadget-repo"},
+		{"release-decision", "release-decision:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-decision.sh\"\n"}, nil, ""},
+		{"sdk-names", "sdk-names:build/x.sh", map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk10-9\n"}, nil, ""},
+		{"macos-ungated", "macos-ungated:release.yml:modern-smoke", map[string]string{".github/workflows/release.yml": gated}, nil, ""},
 	} {
 		files := map[string]string{"INGREDIENTS.md": versioned + "\n## Conformance deviations\n\n- " + c.line + ": a reason\n"}
 		if _, ok := c.files[".github/workflows/release.yml"]; !ok {
@@ -60,6 +61,7 @@ func TestDeviationUnusedAsksOnlyOnAHit(t *testing.T) {
 		for k, v := range c.files {
 			files[k] = v
 		}
+		t.Setenv("GITHUB_REPOSITORY", c.env)
 		dir, _ := gitRepo(t, files)
 		r := load(t, dir)
 		if c.shipyard != nil {
@@ -80,4 +82,33 @@ func TestDeviationUsedWhenAlsoGrandfathered(t *testing.T) {
 	r.Name = "w"
 	r.Grandfathered = []string{"sdk-names w build/x.sh"}
 	wantNone(t, "deviation and grandfather line", unused(Run(r, nil)))
+}
+
+func TestDeviationUnusedSkipsWhatItCannotJudge(t *testing.T) {
+	const dev = versioned + "\n## Conformance deviations\n\n- apple-clang:build/x.sh: a reason\n"
+	shellAlsoConsults["apple-clang"] = true
+	fs := unused(Run(repo(t, map[string]string{"INGREDIENTS.md": dev, "build/x.sh": "true\n"}), nil))
+	delete(shellAlsoConsults, "apple-clang")
+	wantNone(t, "a key a shipyard script also reads", fs)
+
+	t.Setenv("GITHUB_REPOSITORY", "")
+	dir, _ := gitRepo(t, map[string]string{
+		"INGREDIENTS.md":                versioned + "\n## Conformance deviations\n\n- product-layout: a reason\n",
+		".github/workflows/release.yml": ciOK,
+		"build/package.sh":              "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_product.sh\"\npkgbuild --root stage out.pkg\n",
+	})
+	wantNone(t, "product-layout outside CI", unused(Run(load(t, dir), nil)))
+}
+
+func TestDeviationUsedWhenTheTemplateIsMissing(t *testing.T) {
+	dir, _ := gitRepo(t, map[string]string{
+		"INGREDIENTS.md":                versioned + "\n## Conformance deviations\n\n- msc-template:build/msc.sh: a reason\n",
+		".github/workflows/release.yml": ciOK,
+		"build/msc.sh":                  "#!/bin/sh\n",
+	})
+	r := load(t, dir)
+	r.Shipyard = ""
+	fs := Run(r, nil)
+	wantNone(t, "msc-canonical with the template missing", hardFindings(fs, "msc-canonical"))
+	wantNone(t, "msc-template silencing the missing template", unused(fs))
 }

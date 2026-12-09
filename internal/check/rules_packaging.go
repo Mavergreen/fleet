@@ -159,7 +159,14 @@ func pkgStaged(r *Repo) []Finding {
 // from which every feed URL and updater identity is derived.
 func pkgRegistered(r *Repo) []Finding {
 	gr := os.Getenv("GITHUB_REPOSITORY")
-	if r.releaseYml() == nil || gr == "" {
+	if r.releaseYml() == nil {
+		return nil
+	}
+	if gr == "" {
+		if r.unjudged == nil {
+			r.unjudged = map[string]bool{}
+		}
+		r.unjudged["product-layout"] = true
 		return nil
 	}
 	builds, publishes, _ := r.pkgBuild()

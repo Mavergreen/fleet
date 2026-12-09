@@ -278,6 +278,7 @@ func (r *Repo) pkgBuild() (builds string, publishes bool, libWhy string) {
 	if builds == "" {
 		return "", false, ""
 	}
+	// A classification key: building a pkg is its hit, so asking here marks it used.
 	if !r.deviated("pkg-builder-library", releaseKey) {
 		return builds, true, ""
 	}

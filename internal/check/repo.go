@@ -44,6 +44,8 @@ type Repo struct {
 	used map[string]bool
 	// fullRun is whether this run runs every rule, so an unused declaration is unused everywhere.
 	fullRun bool
+	// unjudged holds each deviation check a rule skipped this run for want of its input.
+	unjudged map[string]bool
 }
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}

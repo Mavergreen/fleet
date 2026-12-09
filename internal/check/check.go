@@ -125,7 +125,7 @@ func run(r *Repo, rules []Rule, only []string) []Finding {
 	for _, n := range only {
 		want[n] = true
 	}
-	r.fullRun, r.used = len(only) == 0, nil
+	r.fullRun, r.used, r.unjudged = len(only) == 0, nil, nil
 	var out []Finding
 	for _, rule := range rules {
 		if len(only) > 0 && !want[rule.Name] {
