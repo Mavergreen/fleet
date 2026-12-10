@@ -131,12 +131,12 @@ when omitted; its
 are compared as a variant, and its
 .Pa drift-decisions
 file records the maintainer's answers, one per line:
-.Ql id value YYYY-MM-DD repo,repo,... note ,
-with
+.Ql id value YYYY-MM-DD repo,repo,... note ;
+the note is optional,
 .Ql -
-for no repos and
+means no repos, and a line starting with
 .Ql #
-for a comment.
+is a comment.
 A value of
 .Ql declared
 or

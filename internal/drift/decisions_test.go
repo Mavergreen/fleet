@@ -15,9 +15,12 @@ func TestReadDecisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Decision{{"aaa", "conform", "2026-12-09", []string{"a", "b"}, "migrate soon"}, {}}
-	if len(ds) != 2 || !reflect.DeepEqual(ds[0], want[0]) {
+	want := Decision{"aaa", "conform", "2026-12-09", []string{"a", "b"}, "migrate soon"}
+	if len(ds) != 2 || !reflect.DeepEqual(ds[0], want) {
 		t.Fatalf("got %+v", ds)
+	}
+	if ds[1].ID != "bbb" || ds[1].Minority != nil || ds[1].Note != "" {
+		t.Fatalf("dash line: %+v", ds[1])
 	}
 }
 
@@ -55,6 +58,18 @@ func TestPending(t *testing.T) {
 	}
 	if got := Pending(fs, d("conform", "d")); len(got) != 1 {
 		t.Fatalf("conform should show")
+	}
+	if got := Pending(fs, d("fine", "d", "z")); len(got) != 0 {
+		t.Fatalf("superset decision minority should hide")
+	}
+	two := func(a, b string) []Decision {
+		return []Decision{{ID: "x", Value: a, Minority: []string{"d"}}, {ID: "x", Value: b, Minority: []string{"d"}}}
+	}
+	if got := Pending(fs, two("fine", "conform")); len(got) != 1 {
+		t.Fatalf("last decision conform should show")
+	}
+	if got := Pending(fs, two("conform", "fine")); len(got) != 0 {
+		t.Fatalf("last decision fine should hide")
 	}
 	if got := Pending(fs, nil); len(got) != 1 {
 		t.Fatalf("undecided should show")

@@ -134,7 +134,15 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 func toDriftFinding(f drift.Finding) driftFinding {
 	d := driftFinding{ID: f.ID, Group: f.Group, Kind: f.Kind, Name: f.Name, Minority: f.Minority()}
 	for _, rs := range f.Variants {
-		d.Variants = append(d.Variants, driftVariant{Repos: rs})
+		set := map[string]bool{}
+		var uniq []string
+		for _, r := range rs {
+			if !set[r] {
+				set[r] = true
+				uniq = append(uniq, r)
+			}
+		}
+		d.Variants = append(d.Variants, driftVariant{Repos: uniq})
 	}
 	sort.Slice(d.Variants, func(i, j int) bool {
 		a, b := d.Variants[i].Repos, d.Variants[j].Repos

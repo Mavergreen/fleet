@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Mavergreen/fleet/internal/drift"
 )
 
 // driftClones copies the drift package's release scenario (one finding, minority delta) and makes each
@@ -91,5 +93,48 @@ func TestDriftJSONAndDecisions(t *testing.T) {
 	}
 	if want := "stale decisions:\n  gone00000000 fine 2026-12-09 old\n"; out.String() != want {
 		t.Fatalf("%q", out.String())
+	}
+}
+
+func TestDriftNoShipyardNotesOnceAndScans(t *testing.T) {
+	if _, err := os.Stat("/usr/local/mavergreen/shipyard/share/cmake/MavericksShipyard/scripts"); err == nil {
+		t.Skip("shipyard is installed here")
+	}
+	e, out, errb := testEnv()
+	if code := Run([]string{"drift", "--clones", driftClones(t)}, e); code != 1 {
+		t.Fatalf("code=%d", code)
+	}
+	if n := strings.Count(errb.String(), "no shipyard scripts found"); n != 1 || strings.Count(errb.String(), "\n") != 1 {
+		t.Fatalf("stderr %q", errb.String())
+	}
+	if !strings.Contains(out.String(), "release/release") {
+		t.Fatalf("%q", out.String())
+	}
+}
+
+func TestDriftJSONStaleFields(t *testing.T) {
+	e, out, _ := testEnv()
+	sy := shipyardDir(t, "gone00000000 declared 2026-12-09 a,b why not\n")
+	Run([]string{"--json", "drift", "--clones", driftClones(t), "--shipyard", sy}, e)
+	var got struct {
+		StaleDecisions []map[string]any `json:"staleDecisions"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.StaleDecisions) != 1 {
+		t.Fatalf("%v %s", err, out.String())
+	}
+	d := got.StaleDecisions[0]
+	if d["id"] != "gone00000000" || d["value"] != "declared" || d["date"] != "2026-12-09" || d["note"] != "why not" || len(d["minority"].([]any)) != 2 {
+		t.Fatalf("%v", d)
+	}
+}
+
+func TestDriftVariantOrder(t *testing.T) {
+	f := toDriftFinding(drift.Finding{Variants: map[string][]string{"1": {"a"}, "2": {"d", "e"}, "3": {"b", "c"}, "4": {"c", "c"}}})
+	var got []string
+	for _, v := range f.Variants {
+		got = append(got, strings.Join(v.Repos, ","))
+	}
+	if want := "b,c d,e a c"; strings.Join(got, " ") != want {
+		t.Fatalf("got %v want %s", got, want)
 	}
 }
