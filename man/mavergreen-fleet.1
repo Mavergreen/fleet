@@ -129,7 +129,15 @@ only the first in path order is scanned; each skip prints one note on standard e
 clones for a duplicate.
 Each pending finding prints as
 .Ql id group kind name ,
-then one line per variant with how many repos hold it and which, most first, then what to do.
+then one line per variant with how many repos hold it and which, most first (for a body copied
+under different function names, each line also names the function), then what to do, then
+.Ql minority: repo, ...
+(or
+.Ql minority: (none) ) ,
+then a
+.Ql record:
+line ready to fill in and copy into
+.Pa drift-decisions .
 .Fl -shipyard
 is shipyard's
 .Pa scripts

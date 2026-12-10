@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -119,15 +120,7 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 		fmt.Fprintf(e.Stdout, "%s\n", b)
 	} else {
 		for _, f := range out {
-			fmt.Fprintf(e.Stdout, "%s %s %s %s\n", f.ID, f.Group, f.Kind, f.Name)
-			for _, v := range f.Variants {
-				as := ""
-				if v.Name != "" {
-					as = " as " + v.Name
-				}
-				fmt.Fprintf(e.Stdout, "  %d repos%s: %s\n", len(v.Repos), as, strings.Join(v.Repos, ", "))
-			}
-			fmt.Fprintln(e.Stdout, "  decide: conform, declare, or mark fine in drift-decisions")
+			writeDriftFinding(e.Stdout, f)
 		}
 		if len(stale) > 0 {
 			fmt.Fprintln(e.Stdout, "stale decisions:")
@@ -168,4 +161,24 @@ func toDriftFinding(f drift.Finding) driftFinding {
 		return a[0] < b[0]
 	})
 	return d
+}
+
+// writeDriftFinding prints f's text block: its slot, its variants, what to do, its minority, and a
+// drift-decisions line to fill in.
+func writeDriftFinding(w io.Writer, f driftFinding) {
+	fmt.Fprintf(w, "%s %s %s %s\n", f.ID, f.Group, f.Kind, f.Name)
+	for _, v := range f.Variants {
+		as := ""
+		if v.Name != "" {
+			as = " as " + v.Name
+		}
+		fmt.Fprintf(w, "  %d repos%s: %s\n", len(v.Repos), as, strings.Join(v.Repos, ", "))
+	}
+	fmt.Fprintln(w, "  decide: conform, declare, or mark fine in drift-decisions")
+	minority, record := "(none)", "-"
+	if len(f.Minority) > 0 {
+		minority, record = strings.Join(f.Minority, ", "), strings.Join(f.Minority, ",")
+	}
+	fmt.Fprintf(w, "  minority: %s\n", minority)
+	fmt.Fprintf(w, "  record: %s <conform|declared|fine> YYYY-MM-DD %s <note>\n", f.ID, record)
 }

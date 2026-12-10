@@ -62,10 +62,14 @@ func TestDriftPendingBlock(t *testing.T) {
 		t.Fatalf("code=%d", code)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 || !strings.HasSuffix(lines[0], " port workflow-job release/release") {
+	if len(lines) != 6 || !strings.HasSuffix(lines[0], " port workflow-job release/release") {
 		t.Fatalf("%q", out.String())
 	}
+	id := strings.Fields(lines[0])[0]
 	if lines[1] != "  3 repos: alpha, bravo, charlie" || lines[2] != "  1 repos: delta" || lines[3] != "  decide: conform, declare, or mark fine in drift-decisions" {
+		t.Fatalf("%q", out.String())
+	}
+	if lines[4] != "  minority: delta" || lines[5] != "  record: "+id+" <conform|declared|fine> YYYY-MM-DD delta <note>" {
 		t.Fatalf("%q", out.String())
 	}
 }
@@ -178,5 +182,21 @@ func TestManPageDocumentsDriftAndCheckLimits(t *testing.T) {
 		if !strings.Contains(man, want) {
 			t.Errorf("man page lacks %q", want)
 		}
+	}
+}
+
+func TestDriftTextMinorityAndRecord(t *testing.T) {
+	var b strings.Builder
+	writeDriftFinding(&b, driftFinding{ID: "0123456789ab", Group: "all", Kind: "shell-function", Name: "copy:x",
+		Minority: []string{"a", "b"}, Variants: []driftVariant{{Name: "f", Repos: []string{"a"}}, {Name: "g", Repos: []string{"b"}}}})
+	writeDriftFinding(&b, driftFinding{ID: "ba9876543210", Group: "port", Kind: "script", Name: "s",
+		Variants: []driftVariant{{Repos: []string{"c", "d"}}}})
+	want := "0123456789ab all shell-function copy:x\n  1 repos as f: a\n  1 repos as g: b\n" +
+		"  decide: conform, declare, or mark fine in drift-decisions\n  minority: a, b\n" +
+		"  record: 0123456789ab <conform|declared|fine> YYYY-MM-DD a,b <note>\n" +
+		"ba9876543210 port script s\n  2 repos: c, d\n  decide: conform, declare, or mark fine in drift-decisions\n" +
+		"  minority: (none)\n  record: ba9876543210 <conform|declared|fine> YYYY-MM-DD - <note>\n"
+	if b.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }
