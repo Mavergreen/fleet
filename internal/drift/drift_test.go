@@ -201,11 +201,39 @@ func TestSameFunctionBodyUnderDifferentNames(t *testing.T) {
 		t.Fatalf("want one finding, got %+v", fs)
 	}
 	f := fs[0]
-	if f.Kind != "shell-function" || f.Name != "fetch_x/get_x" || f.Group != AllGroups {
+	if f.Kind != "shell-function" || !strings.HasPrefix(f.Name, CopyPrefix) || len(f.Name) != len(CopyPrefix)+12 || f.Group != AllGroups {
 		t.Errorf("finding %+v", f)
+	}
+	if want := map[string][]string{"fetch_x": {"echo"}, "get_x": {"foxtrot"}}; !reflect.DeepEqual(f.Variants, want) {
+		t.Errorf("variants %v, want the names %v", f.Variants, want)
 	}
 	if got := f.Minority(); !reflect.DeepEqual(got, []string{"echo", "foxtrot"}) {
 		t.Errorf("a tie makes every repo minority; got %v", got)
+	}
+}
+
+func TestRenamedCopyIDHoldsAsNamesJoin(t *testing.T) {
+	cs := clones(t, "func")
+	before := Scan(cs, nil)
+	parent := filepath.Dir(cs[0].Root)
+	golf := filepath.Join(parent, "golf")
+	if out, err := exec.Command("cp", "-R", cs[1].Root, golf).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	util := filepath.Join(golf, "scripts", "util.sh")
+	b, _ := os.ReadFile(util)
+	os.WriteFile(util, []byte(strings.ReplaceAll(string(b), "get_x", "pull_x")), 0o644)
+	gitIn(t, golf, "remote", "set-url", "origin", "https://github.com/Mavergreen/golf.git")
+	loaded, _, err := LoadClones(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := Scan(loaded, nil)
+	if len(before) != 1 || len(after) != 1 || after[0].ID != before[0].ID || after[0].Name != before[0].Name {
+		t.Fatalf("a third repo under a new name changed the finding: %+v -> %+v", before, after)
+	}
+	if _, ok := after[0].Variants["pull_x"]; !ok || len(after[0].Variants) != 3 {
+		t.Errorf("variants %v lack the new name", after[0].Variants)
 	}
 }
 

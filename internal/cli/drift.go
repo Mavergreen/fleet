@@ -19,6 +19,8 @@ const driftArgs = "drift --clones DIR [--shipyard DIR]"
 var driftIsDir = func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
 
 type driftVariant struct {
+	// Name is the function name a renamed copy's holders give the body; empty otherwise.
+	Name  string   `json:"name,omitempty"`
 	Repos []string `json:"repos"`
 }
 
@@ -119,7 +121,11 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 		for _, f := range out {
 			fmt.Fprintf(e.Stdout, "%s %s %s %s\n", f.ID, f.Group, f.Kind, f.Name)
 			for _, v := range f.Variants {
-				fmt.Fprintf(e.Stdout, "  %d repos: %s\n", len(v.Repos), strings.Join(v.Repos, ", "))
+				as := ""
+				if v.Name != "" {
+					as = " as " + v.Name
+				}
+				fmt.Fprintf(e.Stdout, "  %d repos%s: %s\n", len(v.Repos), as, strings.Join(v.Repos, ", "))
 			}
 			fmt.Fprintln(e.Stdout, "  decide: conform, declare, or mark fine in drift-decisions")
 		}
@@ -139,7 +145,7 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 // toDriftFinding lists variants by holder count descending, then first holder's name.
 func toDriftFinding(f drift.Finding) driftFinding {
 	d := driftFinding{ID: f.ID, Group: f.Group, Kind: f.Kind, Name: f.Name, Minority: f.Minority()}
-	for _, rs := range f.Variants {
+	for k, rs := range f.Variants {
 		set := map[string]bool{}
 		var uniq []string
 		for _, r := range rs {
@@ -148,7 +154,11 @@ func toDriftFinding(f drift.Finding) driftFinding {
 				uniq = append(uniq, r)
 			}
 		}
-		d.Variants = append(d.Variants, driftVariant{Repos: uniq})
+		v := driftVariant{Repos: uniq}
+		if strings.HasPrefix(f.Name, drift.CopyPrefix) {
+			v.Name = k
+		}
+		d.Variants = append(d.Variants, v)
 	}
 	sort.Slice(d.Variants, func(i, j int) bool {
 		a, b := d.Variants[i].Repos, d.Variants[j].Repos

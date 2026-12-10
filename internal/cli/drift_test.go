@@ -152,3 +152,13 @@ func TestDriftPassesCloneNotesToStderr(t *testing.T) {
 		t.Fatalf("stderr %q, want %q", errb.String(), want)
 	}
 }
+
+func TestDriftRenamedCopyVariantsNameTheFunctions(t *testing.T) {
+	f := toDriftFinding(drift.Finding{Name: drift.CopyPrefix + "0123456789ab", Variants: map[string][]string{"get_x": {"b", "c"}, "fetch_x": {"a"}}})
+	if len(f.Variants) != 2 || f.Variants[0].Name != "get_x" || f.Variants[1].Name != "fetch_x" {
+		t.Fatalf("%+v", f.Variants)
+	}
+	if g := toDriftFinding(drift.Finding{Name: "x", Variants: map[string][]string{"abc": {"a"}}}); g.Variants[0].Name != "" {
+		t.Fatalf("only a renamed copy names its variants: %+v", g.Variants)
+	}
+}

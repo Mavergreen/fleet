@@ -206,19 +206,22 @@ func (f funcs) add(name, body, holder string) {
 	f[name][body][holder] = true
 }
 
+// CopyPrefix starts the Name of a finding for one body two or more holders define under different
+// function names; the rest is the body's hash, so the ID holds as names join.
+const CopyPrefix = "copy:"
+
 // findings: a function name two or more holders define with one body, with the bodies as variants
-// (one variant when they are copies; a name whose every body differs is a collision, not a finding); and a body two or more holders define under different names, with the names as
-// variants, Name the names joined by "/".
+// (one variant when they are copies; a name whose every body differs is a collision, not a finding);
+// and a body two or more holders define under different names, Name CopyPrefix plus the body's hash,
+// with each variant keyed by a function name rather than a hash.
 func (f funcs) findings() []Finding {
 	var out []Finding
 	byBody := funcs{} // body -> name -> holders
 	for _, name := range sortedKeys(f) {
 		vs := map[string][]string{}
-		who := map[string]bool{}
 		for _, body := range sortedKeys(f[name]) {
 			for _, h := range sortedKeys(f[name][body]) {
 				vs[hash(body)] = append(vs[hash(body)], h)
-				who[h] = true
 				byBody.add(body, name, h)
 			}
 		}
@@ -226,31 +229,19 @@ func (f funcs) findings() []Finding {
 			out = append(out, finding(AllGroups, "shell-function", name, vs))
 		}
 	}
-	renamed := funcs{} // joined names -> name -> holders
 	for _, body := range sortedKeys(byBody) {
 		names := byBody[body]
 		who := map[string]bool{}
+		vs := map[string][]string{}
 		for _, n := range sortedKeys(names) {
+			vs[n] = sortedKeys(names[n])
 			for h := range names[n] {
 				who[h] = true
 			}
 		}
-		if len(names) < 2 || len(who) < 2 {
-			continue
+		if len(names) >= 2 && len(who) >= 2 {
+			out = append(out, finding(AllGroups, "shell-function", CopyPrefix+hash(body), vs))
 		}
-		joined := strings.Join(sortedKeys(names), "/")
-		for n, hs := range names {
-			for h := range hs {
-				renamed.add(joined, n, h)
-			}
-		}
-	}
-	for _, joined := range sortedKeys(renamed) {
-		vs := map[string][]string{}
-		for _, n := range sortedKeys(renamed[joined]) {
-			vs[hash(n)] = sortedKeys(renamed[joined][n])
-		}
-		out = append(out, finding(AllGroups, "shell-function", joined, vs))
 	}
 	return out
 }
