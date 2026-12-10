@@ -15,6 +15,9 @@ import (
 
 const driftArgs = "drift --clones DIR [--shipyard DIR]"
 
+// driftIsDir is the filesystem seam for locating shipyard; tests replace it.
+var driftIsDir = func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
+
 type driftVariant struct {
 	Repos []string `json:"repos"`
 }
@@ -58,7 +61,7 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 	if clonesDir == "" {
 		return usage()
 	}
-	isDir := func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
+	isDir := driftIsDir
 	var reference []drift.Clone
 	decisionsPath := ""
 	if shipyardDir != "" {

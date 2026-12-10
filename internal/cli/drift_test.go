@@ -97,9 +97,9 @@ func TestDriftJSONAndDecisions(t *testing.T) {
 }
 
 func TestDriftNoShipyardNotesOnceAndScans(t *testing.T) {
-	if _, err := os.Stat("/usr/local/mavergreen/shipyard/share/cmake/MavericksShipyard/scripts"); err == nil {
-		t.Skip("shipyard is installed here")
-	}
+	real := driftIsDir
+	driftIsDir = func(string) bool { return false }
+	t.Cleanup(func() { driftIsDir = real })
 	e, out, errb := testEnv()
 	if code := Run([]string{"drift", "--clones", driftClones(t)}, e); code != 1 {
 		t.Fatalf("code=%d", code)
