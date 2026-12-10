@@ -170,6 +170,12 @@ the output is an object with
 and
 .Ql staleDecisions )
 so it can be pruned.
+A
+.Fl -shipyard
+directory without
+.Pa templates
+is a usage error; a shipyard found rather than given without one is noted on standard error and
+the scan goes on without its templates or functions.
 Exits 0 with no pending findings, 1 with any, 2 on a usage error or an unreadable
 .Ar dir
 or decisions file.

@@ -78,7 +78,11 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 		fmt.Fprintln(e.Stderr, "mavergreen-fleet drift: no shipyard scripts found; scanning without the reference templates or decisions")
 	}
 	if shipyardDir != "" {
-		reference = []drift.Clone{{Name: drift.ReferenceName, Root: shipyardDir}}
+		if isDir(filepath.Join(shipyardDir, "templates")) {
+			reference = []drift.Clone{{Name: drift.ReferenceName, Root: shipyardDir}}
+		} else {
+			fmt.Fprintf(e.Stderr, "mavergreen-fleet drift: shipyard scripts %s have no templates directory; scanning without the reference templates or shipyard's functions\n", shipyardDir)
+		}
 		decisionsPath = filepath.Join(shipyardDir, "drift-decisions")
 	}
 	cs, notes, err := drift.LoadClones(clonesDir)

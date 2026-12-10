@@ -200,3 +200,30 @@ func TestDriftTextMinorityAndRecord(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }
+
+func TestDriftFoundShipyardWithoutTemplatesNotesAndScans(t *testing.T) {
+	cl := driftClones(t)
+	sy := t.TempDir()
+	run := func() (int, string, string) {
+		e, out, errb := testEnv()
+		e.Getenv = func(k string) string {
+			if k == "SHIPYARD_SCRIPTS" {
+				return sy
+			}
+			return ""
+		}
+		return Run([]string{"drift", "--clones", cl}, e), out.String(), errb.String()
+	}
+	code, out, errb := run()
+	if code != 1 || !strings.Contains(out, "release/release") {
+		t.Fatalf("code=%d %q", code, out)
+	}
+	if want := "mavergreen-fleet drift: shipyard scripts " + sy + " have no templates directory; scanning without the reference templates or shipyard's functions\n"; errb != want {
+		t.Fatalf("stderr %q, want %q", errb, want)
+	}
+	id := strings.Fields(out)[0]
+	os.WriteFile(filepath.Join(sy, "drift-decisions"), []byte(id+" fine 2026-12-09 delta ok\n"), 0o644)
+	if code, out, errb := run(); code != 0 || out != "" || strings.Count(errb, "\n") != 1 {
+		t.Fatalf("its drift-decisions still apply: code=%d %q %q", code, out, errb)
+	}
+}
