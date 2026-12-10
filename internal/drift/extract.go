@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,7 +34,7 @@ func Extract(c Clone) []Shape {
 	for _, w := range r.Workflows {
 		out = append(out, jobs(w, c.Name)...)
 	}
-	for _, f := range r.Tracked {
+	for _, f := range r.Own() {
 		dir, base := path.Split(f)
 		if dir != "scripts/" && dir != "build/" {
 			continue
@@ -250,6 +251,7 @@ func sections(md string) string {
 		}
 	}
 	sort.Strings(hs)
+	hs = slices.Compact(hs)
 	return strings.Join(hs, "\n")
 }
 

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -69,9 +70,7 @@ func sizes(f Finding) []int {
 	for _, rs := range f.Variants {
 		out = append(out, len(rs))
 	}
-	if len(out) == 2 && out[0] < out[1] {
-		out[0], out[1] = out[1], out[0]
-	}
+	sort.Sort(sort.Reverse(sort.IntSlice(out)))
 	return out
 }
 
@@ -110,28 +109,60 @@ func TestReleaseJobThreeAgainstOne(t *testing.T) {
 	}
 }
 
-func TestIDIgnoresRepoMembership(t *testing.T) {
+func slot(group, kind, name string) string {
+	sum := sha256.Sum256([]byte(group + "\x00" + kind + "\x00" + name))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+func appendTo(t *testing.T, c Clone, rel, text string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(c.Root, rel), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIDIsTheSlot(t *testing.T) {
 	cs := clones(t, "release")
+	want := slot("port", "workflow-job", "release/release")
+	one := func(what string, fs []Finding) Finding {
+		t.Helper()
+		if len(fs) != 1 || fs[0].ID != want {
+			t.Fatalf("%s: want one finding with ID %s, got %+v", what, want, fs)
+		}
+		return fs[0]
+	}
+	one("base", Scan(cs, nil))
 	var noCharlie []Clone
 	for _, c := range cs {
 		if c.Name != "charlie" {
 			noCharlie = append(noCharlie, c)
 		}
 	}
-	a, b := Scan(cs, nil), Scan(noCharlie, nil)
-	if len(a) != 1 || len(b) != 1 || a[0].ID != b[0].ID {
-		t.Fatalf("IDs differ with membership: %+v vs %+v", a, b)
+	one("a repo leaves", Scan(noCharlie, nil))
+	appendTo(t, cs[3], ".github/workflows/release.yml", "      - run: sh build/edited.sh\n")
+	if f := one("the minority edits its variant", Scan(cs, nil)); !reflect.DeepEqual(f.Minority(), []string{"delta"}) {
+		t.Errorf("minority %v", f.Minority())
 	}
-	var hs []string
-	for h := range a[0].Variants {
-		hs = append(hs, h)
+	appendTo(t, cs[2], ".github/workflows/release.yml", "      - run: sh build/new.sh\n")
+	if f := one("a repo takes a new variant", Scan(cs, nil)); len(f.Variants) != 3 {
+		t.Errorf("want 3 variants, got %v", f.Variants)
 	}
-	if hs[0] > hs[1] {
-		hs[0], hs[1] = hs[1], hs[0]
+	rs := clones(t, "retry")
+	ref := []Clone{{Root: filepath.Join("testdata", "shipyard-scripts")}}
+	a, b := Scan(rs, nil), Scan(rs, ref)
+	if len(a) != 1 || len(b) != 1 || a[0].ID != b[0].ID || a[0].ID != slot("semver", "script", "retry.sh") {
+		t.Errorf("the reference moved the script ID: %+v vs %+v", a, b)
 	}
-	sum := sha256.Sum256([]byte("workflow-job\x00release/release\x00" + strings.Join(hs, "\x00")))
-	if want := hex.EncodeToString(sum[:])[:12]; a[0].ID != want {
-		t.Errorf("ID %s, want %s", a[0].ID, want)
+}
+
+func TestSameNameInTwoGroupsAreTwoSlots(t *testing.T) {
+	if finding("port", "script", "x.sh", nil).ID == finding("semver", "script", "x.sh", nil).ID {
+		t.Error("the group is not part of the ID")
 	}
 }
 
@@ -154,7 +185,7 @@ func TestDeterministic(t *testing.T) {
 }
 
 func TestScriptCommentsDoNotCount(t *testing.T) {
-	cs := clones(t, "retry")
+	cs := clones(t, "retry")[:2]
 	if fs := Scan(cs, nil); len(fs) != 0 {
 		t.Errorf("want no finding, got %+v", fs)
 	}
@@ -170,7 +201,7 @@ func TestSameFunctionBodyUnderDifferentNames(t *testing.T) {
 		t.Fatalf("want one finding, got %+v", fs)
 	}
 	f := fs[0]
-	if f.Kind != "shell-function" || f.Name != "fetch_x/get_x" || f.Group != "port" {
+	if f.Kind != "shell-function" || f.Name != "fetch_x/get_x" || f.Group != AllGroups {
 		t.Errorf("finding %+v", f)
 	}
 	if got := f.Minority(); !reflect.DeepEqual(got, []string{"echo", "foxtrot"}) {
@@ -211,18 +242,18 @@ func TestTwoTwoSplitListsBoth(t *testing.T) {
 }
 
 func TestReferenceTemplateIsAVariant(t *testing.T) {
-	ref := []Clone{{Name: "templates", Root: filepath.Join("testdata", "templates")}}
+	ref := []Clone{{Name: "anything", Root: filepath.Join("testdata", "shipyard-scripts")}}
 	fs := Scan(clones(t, "retry"), ref)
-	if len(fs) != 1 || fs[0].Kind != "script" || fs[0].Name != "retry.sh" {
-		t.Fatalf("want one script finding, got %+v", fs)
+	if len(fs) != 1 || fs[0].Kind != "script" || fs[0].Name != "retry.sh" || len(fs[0].Variants) != 3 {
+		t.Fatalf("want one 3-variant script finding, got %+v", fs)
 	}
-	if got := fs[0].Minority(); !reflect.DeepEqual(got, []string{ReferenceName}) {
-		t.Errorf("minority %v, want the template", got)
+	if got := fs[0].Minority(); !reflect.DeepEqual(got, []string{"charlie", ReferenceName}) {
+		t.Errorf("minority %v, want charlie and the template (delta's copy is vendored)", got)
 	}
 }
 
 func TestReferenceAloneMakesNoFinding(t *testing.T) {
-	ref := []Clone{{Root: filepath.Join("testdata", "templates")}}
+	ref := []Clone{{Root: filepath.Join("testdata", "shipyard-scripts")}}
 	cs := clones(t, "retry")
 	if fs := Scan(cs[:1], ref); len(fs) != 0 {
 		t.Errorf("one repo and the template is not a finding: %+v", fs)
@@ -258,9 +289,52 @@ func TestShipyardCallsAndDashlessNames(t *testing.T) {
 	}
 }
 
-func TestOneReposRenameOrOneSharedNameIsNoFunctionFinding(t *testing.T) {
-	if fs := Scan(clones(t, "funcsame"), nil); len(fs) != 0 {
-		t.Errorf("want no finding, got %+v", fs)
+func names(fs []Finding) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.Group+":"+f.Name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestFunctionCopiesAndVariantsAcrossGroups(t *testing.T) {
+	fs := Scan(clones(t, "funcsame"), nil)
+	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:d_x"}) {
+		t.Fatalf("findings %v; one repo's two names is no finding", got)
+	}
+	for _, f := range fs {
+		if f.Kind != "shell-function" {
+			t.Errorf("kind %s", f.Kind)
+		}
+		switch f.Name {
+		case "c_x":
+			if len(f.Variants) != 1 || !reflect.DeepEqual(f.Minority(), []string{"alpha", "bravo"}) {
+				t.Errorf("copies: every holder is a candidate: %+v %v", f.Variants, f.Minority())
+			}
+		case "d_x":
+			if len(f.Variants) != 3 || !reflect.DeepEqual(f.Minority(), []string{"bravo", "charlie"}) || f.touched() != 2 {
+				t.Errorf("port and semver bodies differ, and charlie holds two: %+v %v", f.Variants, f.Minority())
+			}
+		}
+	}
+}
+
+func TestShipyardFunctionsAreAHolder(t *testing.T) {
+	cs := clones(t, "funcsame")
+	ref := []Clone{{Root: filepath.Join("testdata", "shipyard-scripts")}}
+	fs := Scan(cs, ref)
+	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:d_x", "all:e_x"}) {
+		t.Fatalf("findings %v; only scripts/*.sh, not scripts/lib/, are shipyard's", got)
+	}
+	for _, f := range fs {
+		if f.Name == "e_x" && !reflect.DeepEqual(f.Minority(), []string{"alpha", ShipyardName}) {
+			t.Errorf("e_x holders %v", f.Minority())
+		}
+	}
+	asShipyard := []Clone{cs[0], {Name: ShipyardName, Group: "port", Root: cs[1].Root}}
+	if got := names(Scan(asShipyard, ref)); !reflect.DeepEqual(got, []string{"all:e_x"}) {
+		t.Errorf("a clone named shipyard is read in place of the reference: %v", got)
 	}
 }
 

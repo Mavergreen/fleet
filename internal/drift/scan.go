@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -11,46 +12,56 @@ import (
 // ReferenceName is the variant holder Scan names for shipyard's scripts/templates.
 const ReferenceName = "shipyard-template"
 
-// Finding is one shape a group's repos hold in two or more variants.
+// ShipyardName is the holder Scan names for the shell functions in shipyard's scripts/*.sh.
+const ShipyardName = "shipyard"
+
+// AllGroups is the Group of shell-function findings: duplication does not depend on versioning scheme.
+const AllGroups = "all"
+
+// Finding is one shape a group's repos hold in two or more variants, or (shell-function only) one body
+// two or more repos hold a copy of.
 type Finding struct {
 	ID, Group, Kind, Name string
 	// Variants maps each normalized shape's hash to the repos holding it, sorted.
 	Variants map[string][]string
 }
 
-// Minority is the sorted repos holding a variant other than the one most repos hold; on a tie for
-// most, every repo.
+// Minority is the sorted, distinct repos holding a variant other than the one most repos hold; on a tie for
+// most, or with a single variant (copies of one body), every repo.
 func (f Finding) Minority() []string {
-	best, tie := "", false
+	best, tie := "", len(f.Variants) == 1
 	for _, h := range sortedKeys(f.Variants) {
 		switch n := len(f.Variants[h]); {
-		case best == "" || n > len(f.Variants[best]):
+		case best == "":
+			best = h
+		case n > len(f.Variants[best]):
 			best, tie = h, false
 		case n == len(f.Variants[best]):
 			tie = true
 		}
 	}
-	var out []string
+	set := map[string]bool{}
 	for h, rs := range f.Variants {
 		if tie || h != best {
-			out = append(out, rs...)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// touched is how many repos the finding names, the reference aside.
-func (f Finding) touched() int {
-	n := 0
-	for _, rs := range f.Variants {
-		for _, r := range rs {
-			if r != ReferenceName {
-				n++
+			for _, r := range rs {
+				set[r] = true
 			}
 		}
 	}
-	return n
+	return sortedKeys(set)
+}
+
+// touched is how many distinct repos the finding names, the reference aside: one repo can hold
+// two bodies of one function.
+func (f Finding) touched() int {
+	set := map[string]bool{}
+	for _, rs := range f.Variants {
+		for _, r := range rs {
+			set[r] = true
+		}
+	}
+	delete(set, ReferenceName)
+	return len(set)
 }
 
 // holders is, for one group, kind -> name -> repo -> normalized shape.
@@ -75,29 +86,30 @@ func (h holders) add(kind, name, repo, norm string) {
 // Scan compares each group's clones and returns the findings, most repos touched first, then by ID.
 // A finding needs two or more variants of the shape in a group, two holders of one of them (so two or
 // more of the group's repos hold it), and at least one other.
-// REFERENCE (shipyard's scripts/templates; may be nil) holds one script shape per file, counted as a
-// variant named ReferenceName in every group where a repo holds a script of that name.
+// Shell functions are compared across every group (Group AllGroups); see functionFindings.
+// REFERENCE (shipyard's scripts directory; may be nil): each file in its templates/ is a script shape,
+// counted as a variant named ReferenceName in every group where a repo holds a script of that name;
+// each function in its *.sh is held by ShipyardName, in place of any clone named ShipyardName.
 func Scan(cs []Clone, reference []Clone) []Finding {
 	groups := map[string]holders{}
-	bodies := map[string]map[string]map[string]map[string]bool{} // group -> body -> func name -> repos
+	fns := funcs{}
 	for _, c := range cs {
 		if groups[c.Group] == nil {
 			groups[c.Group] = holders{}
-			bodies[c.Group] = map[string]map[string]map[string]bool{}
 		}
 		for _, s := range Extract(c) {
 			if s.Kind == "shell-function" {
-				b := bodies[c.Group]
-				if b[s.Norm] == nil {
-					b[s.Norm] = map[string]map[string]bool{}
+				if len(reference) == 0 || c.Name != ShipyardName {
+					fns.add(s.Name, s.Norm, c.Name)
 				}
-				if b[s.Norm][s.Name] == nil {
-					b[s.Norm][s.Name] = map[string]bool{}
-				}
-				b[s.Norm][s.Name][c.Name] = true
 				continue
 			}
 			groups[c.Group].add(s.Kind, s.Name, c.Name, s.Norm)
+		}
+	}
+	for _, r := range reference {
+		for _, s := range shipyardFunctions(r.Root) {
+			fns.add(s.Name, s.Norm, ShipyardName)
 		}
 	}
 	for _, h := range groups {
@@ -125,21 +137,8 @@ func Scan(cs []Clone, reference []Clone) []Finding {
 				}
 			}
 		}
-		for _, body := range sortedKeys(bodies[g]) {
-			names := bodies[g][body]
-			repos := map[string]bool{}
-			vs := map[string][]string{}
-			for _, n := range sortedKeys(names) {
-				for _, r := range sortedKeys(names[n]) {
-					repos[r] = true
-					vs[hash(n)] = append(vs[hash(n)], r)
-				}
-			}
-			if len(names) >= 2 && len(repos) >= 2 {
-				out = append(out, finding(g, "shell-function", strings.Join(sortedKeys(names), "/"), vs))
-			}
-		}
 	}
+	out = append(out, fns.findings()...)
 	rank(out)
 	return out
 }
@@ -187,10 +186,73 @@ func shared(vs map[string][]string) bool {
 	return false
 }
 
+// finding's ID names the slot (group, kind, name), not the variants, so it survives edits, joins and
+// partial conformance; a decision tracks the minority set instead.
 func finding(group, kind, name string, vs map[string][]string) Finding {
-	hs := sortedKeys(vs)
-	sum := sha256.Sum256([]byte(kind + "\x00" + name + "\x00" + strings.Join(hs, "\x00")))
+	sum := sha256.Sum256([]byte(group + "\x00" + kind + "\x00" + name))
 	return Finding{ID: hex.EncodeToString(sum[:])[:12], Group: group, Kind: kind, Name: name, Variants: vs}
+}
+
+// funcs is a two-level index to holders: function name -> normalized body -> holders, or inverted.
+type funcs map[string]map[string]map[string]bool
+
+func (f funcs) add(name, body, holder string) {
+	if f[name] == nil {
+		f[name] = map[string]map[string]bool{}
+	}
+	if f[name][body] == nil {
+		f[name][body] = map[string]bool{}
+	}
+	f[name][body][holder] = true
+}
+
+// findings: a function name two or more holders define, with the bodies as variants (one variant when
+// they are copies); and a body two or more holders define under different names, with the names as
+// variants, Name the names joined by "/".
+func (f funcs) findings() []Finding {
+	var out []Finding
+	byBody := funcs{} // body -> name -> holders
+	for _, name := range sortedKeys(f) {
+		vs := map[string][]string{}
+		who := map[string]bool{}
+		for _, body := range sortedKeys(f[name]) {
+			for _, h := range sortedKeys(f[name][body]) {
+				vs[hash(body)] = append(vs[hash(body)], h)
+				who[h] = true
+				byBody.add(body, name, h)
+			}
+		}
+		if len(who) >= 2 {
+			out = append(out, finding(AllGroups, "shell-function", name, vs))
+		}
+	}
+	renamed := funcs{} // joined names -> name -> holders
+	for _, body := range sortedKeys(byBody) {
+		names := byBody[body]
+		who := map[string]bool{}
+		for _, n := range sortedKeys(names) {
+			for h := range names[n] {
+				who[h] = true
+			}
+		}
+		if len(names) < 2 || len(who) < 2 {
+			continue
+		}
+		joined := strings.Join(sortedKeys(names), "/")
+		for n, hs := range names {
+			for h := range hs {
+				renamed.add(joined, n, h)
+			}
+		}
+	}
+	for _, joined := range sortedKeys(renamed) {
+		vs := map[string][]string{}
+		for _, n := range sortedKeys(renamed[joined]) {
+			vs[hash(n)] = sortedKeys(renamed[joined][n])
+		}
+		out = append(out, finding(AllGroups, "shell-function", joined, vs))
+	}
+	return out
 }
 
 func hash(s string) string {
@@ -198,16 +260,31 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// referenceScripts is each regular file directly in each reference root, by name, normalized as a script.
+// shipyardFunctions is the shell functions in shipyard's scripts/*.sh.
+func shipyardFunctions(root string) []Shape {
+	ps, _ := filepath.Glob(filepath.Join(root, "*.sh"))
+	sort.Strings(ps)
+	var out []Shape
+	for _, p := range ps {
+		if b, ok := readText(root, filepath.Base(p)); ok {
+			out = append(out, functions(b, "")...)
+		}
+	}
+	return out
+}
+
+// referenceScripts is each regular file directly in each reference's templates/, by name, normalized
+// as a script.
 func referenceScripts(refs []Clone) map[string]string {
 	out := map[string]string{}
 	for _, c := range refs {
-		ents, err := os.ReadDir(c.Root)
+		dir := filepath.Join(c.Root, "templates")
+		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 		for _, e := range ents {
-			if b, ok := readText(c.Root, e.Name()); ok {
+			if b, ok := readText(dir, e.Name()); ok {
 				out[e.Name()] = normRun(b, "")
 			}
 		}
