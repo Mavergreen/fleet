@@ -101,6 +101,9 @@ Each finding prints as
 .Ql path:line: rule: message .
 .Fl -rule
 runs only the named rules.
+.Ql deviation-unused ,
+which reports a declared deviation no rule consulted, reports only in a full run, with no
+.Fl -rule .
 .Fl -grandfathered
 reads shipyard's
 .Pa scripts/conventions-grandfathered :
@@ -117,7 +120,13 @@ finding.
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.
 .Ar dir
-holds the repos' git clones side by side; repos are compared only within a versioning group.
+holds the repos' git clones side by side; repos are compared only within a versioning group,
+except shell functions, which are compared across all groups (group
+.Ql all ) .
+Each clone is named by the repo its origin URL names.
+A clone whose origin is not a github.com/Mavergreen repo is skipped, and of two clones of one repo
+only the first in path order is scanned; each skip prints one note on standard error, naming both
+clones for a duplicate.
 Each pending finding prints as
 .Ql id group kind name ,
 then one line per variant with how many repos hold it and which, most first, then what to do.

@@ -162,3 +162,21 @@ func TestDriftRenamedCopyVariantsNameTheFunctions(t *testing.T) {
 		t.Fatalf("only a renamed copy names its variants: %+v", g.Variants)
 	}
 }
+
+func TestManPageDocumentsDriftAndCheckLimits(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "man", "mavergreen-fleet.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	man := strings.Join(strings.Fields(string(b)), " ")
+	for _, want := range []string{
+		"except shell functions, which are compared across all groups (group .Ql all )",
+		".Ql deviation-unused , which reports a declared deviation no rule consulted, reports only in a full run, with no .Fl -rule",
+		"A clone whose origin is not a github.com/Mavergreen repo is skipped",
+		"only the first in path order is scanned; each skip prints one note on standard error",
+	} {
+		if !strings.Contains(man, want) {
+			t.Errorf("man page lacks %q", want)
+		}
+	}
+}
