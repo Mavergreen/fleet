@@ -206,8 +206,8 @@ func (f funcs) add(name, body, holder string) {
 	f[name][body][holder] = true
 }
 
-// findings: a function name two or more holders define, with the bodies as variants (one variant when
-// they are copies); and a body two or more holders define under different names, with the names as
+// findings: a function name two or more holders define with one body, with the bodies as variants
+// (one variant when they are copies; a name whose every body differs is a collision, not a finding); and a body two or more holders define under different names, with the names as
 // variants, Name the names joined by "/".
 func (f funcs) findings() []Finding {
 	var out []Finding
@@ -222,7 +222,7 @@ func (f funcs) findings() []Finding {
 				byBody.add(body, name, h)
 			}
 		}
-		if len(who) >= 2 {
+		if shared(vs) {
 			out = append(out, finding(AllGroups, "shell-function", name, vs))
 		}
 	}

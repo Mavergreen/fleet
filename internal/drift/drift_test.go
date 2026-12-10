@@ -300,8 +300,8 @@ func names(fs []Finding) []string {
 
 func TestFunctionCopiesAndVariantsAcrossGroups(t *testing.T) {
 	fs := Scan(clones(t, "funcsame"), nil)
-	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:d_x"}) {
-		t.Fatalf("findings %v; one repo's two names is no finding", got)
+	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:g_x"}) {
+		t.Fatalf("findings %v; one repo's two names, and d_x whose every body differs, are no finding", got)
 	}
 	for _, f := range fs {
 		if f.Kind != "shell-function" {
@@ -312,9 +312,9 @@ func TestFunctionCopiesAndVariantsAcrossGroups(t *testing.T) {
 			if len(f.Variants) != 1 || !reflect.DeepEqual(f.Minority(), []string{"alpha", "bravo"}) {
 				t.Errorf("copies: every holder is a candidate: %+v %v", f.Variants, f.Minority())
 			}
-		case "d_x":
-			if len(f.Variants) != 3 || !reflect.DeepEqual(f.Minority(), []string{"bravo", "charlie"}) || f.touched() != 2 {
-				t.Errorf("port and semver bodies differ, and charlie holds two: %+v %v", f.Variants, f.Minority())
+		case "g_x":
+			if len(f.Variants) != 3 || !reflect.DeepEqual(f.Minority(), []string{"charlie"}) || f.touched() != 3 {
+				t.Errorf("port shares a body, semver's charlie holds two others: %+v %v", f.Variants, f.Minority())
 			}
 		}
 	}
@@ -324,7 +324,7 @@ func TestShipyardFunctionsAreAHolder(t *testing.T) {
 	cs := clones(t, "funcsame")
 	ref := []Clone{{Root: filepath.Join("testdata", "shipyard-scripts")}}
 	fs := Scan(cs, ref)
-	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:d_x", "all:e_x"}) {
+	if got := names(fs); !reflect.DeepEqual(got, []string{"all:c_x", "all:e_x", "all:g_x"}) {
 		t.Fatalf("findings %v; only scripts/*.sh, not scripts/lib/, are shipyard's", got)
 	}
 	for _, f := range fs {
@@ -359,4 +359,11 @@ func TestReusableWorkflowJobShape(t *testing.T) {
 		}
 	}
 	t.Errorf("no %+v", want)
+}
+
+func TestEveryBodyDiffersIsNoFunctionFinding(t *testing.T) {
+	cs := clones(t, "funcsame")
+	if got := names(Scan([]Clone{cs[1], cs[2]}, nil)); len(got) != 0 {
+		t.Errorf("bravo's and charlie's d_x and g_x bodies all differ: %v", got)
+	}
 }
