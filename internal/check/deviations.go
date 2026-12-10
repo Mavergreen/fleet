@@ -112,12 +112,32 @@ func repoName(root string) string {
 	if g := os.Getenv("GITHUB_REPOSITORY"); g != "" {
 		return g[strings.LastIndex(g, "/")+1:]
 	}
+	_, _, name, _ := Origin(root)
+	return name
+}
+
+// Origin is root's remote.origin.url split into host, owner and name ("github.com", "Mavergreen",
+// "ed25519"); ok is false without an origin.
+func Origin(root string) (host, owner, name string, ok bool) {
 	out, err := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url").Output()
 	if err != nil {
-		return ""
+		return "", "", "", false
 	}
 	u := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(string(out)), "/"), ".git")
-	return u[strings.LastIndexAny(u, "/:")+1:]
+	i := strings.LastIndexAny(u, "/:")
+	name, u = u[i+1:], u[:max(i, 0)]
+	i = strings.LastIndexAny(u, "/:")
+	owner, u = u[i+1:], u[:max(i, 0)]
+	if j := strings.Index(u, "://"); j >= 0 {
+		u = u[j+3:]
+	}
+	if j := strings.LastIndex(u, "@"); j >= 0 {
+		u = u[j+1:]
+	}
+	if j := strings.IndexAny(u, "/:"); j >= 0 {
+		u = u[:j]
+	}
+	return u, owner, name, true
 }
 
 // Own is the tracked files outside every tree INGREDIENTS.md declares vendored ("- vendored:<path>: ..."),

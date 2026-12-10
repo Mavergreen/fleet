@@ -42,15 +42,15 @@ func clones(t *testing.T, scenario string) []Clone {
 		if _, err := os.Stat(filepath.Join(dir, "INGREDIENTS.md")); err != nil {
 			continue
 		}
-		for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/Mavergreen/" + e.Name() + ".git"}, {"add", "-A"}} {
 			if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, out)
 			}
 		}
 	}
-	cs, err := LoadClones(dst)
-	if err != nil {
-		t.Fatal(err)
+	cs, notes, err := LoadClones(dst)
+	if err != nil || len(notes) != 0 {
+		t.Fatal(err, notes)
 	}
 	return cs
 }
@@ -365,5 +365,75 @@ func TestEveryBodyDiffersIsNoFunctionFinding(t *testing.T) {
 	cs := clones(t, "funcsame")
 	if got := names(Scan([]Clone{cs[1], cs[2]}, nil)); len(got) != 0 {
 		t.Errorf("bravo's and charlie's d_x and g_x bodies all differ: %v", got)
+	}
+}
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestLoadClonesNamesByOrigin(t *testing.T) {
+	dir := t.TempDir()
+	for d, origin := range map[string]string{
+		"a-first":   "git@github.com:Mavergreen/alpha.git",
+		"b-second":  "https://github.com/Mavergreen/alpha",
+		"elsewhere": "https://github.com/someone/bravo.git",
+		"gitlab":    "https://gitlab.example/Mavergreen/charlie.git",
+		"no-origin": "",
+		"zz":        "https://github.com/Mavergreen/delta.git",
+	} {
+		root := filepath.Join(dir, d)
+		os.MkdirAll(root, 0o755)
+		gitIn(t, root, "init", "-q")
+		if origin != "" {
+			gitIn(t, root, "remote", "add", "origin", origin)
+		}
+	}
+	cs, notes, err := LoadClones(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cs {
+		got = append(got, c.Name+"@"+filepath.Base(c.Root))
+	}
+	if want := []string{"alpha@a-first", "delta@zz"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("clones %v, want %v", got, want)
+	}
+	if len(notes) != 4 {
+		t.Fatalf("want one note per skip, got %q", notes)
+	}
+	if n := notes[0]; !strings.Contains(n, filepath.Join(dir, "a-first")) || !strings.Contains(n, filepath.Join(dir, "b-second")) || !strings.Contains(n, "Mavergreen/alpha") {
+		t.Errorf("duplicate note names both clones: %q", n)
+	}
+	for i, d := range []string{"elsewhere", "gitlab", "no-origin"} {
+		if n := notes[i+1]; !strings.Contains(n, filepath.Join(dir, d)) || !strings.Contains(n, "not a github.com/Mavergreen repo") {
+			t.Errorf("note %q does not skip %s", n, d)
+		}
+	}
+}
+
+func TestShipyardIsTheOriginNotTheDirectory(t *testing.T) {
+	ref := []Clone{{Root: filepath.Join("testdata", "shipyard-scripts")}}
+	var got [][]string
+	for _, dirName := range []string{"shipyard", "mavergreen-shipyard"} {
+		cs := clones(t, "funcsame")
+		parent := filepath.Dir(cs[1].Root)
+		root := filepath.Join(parent, dirName)
+		if err := os.Rename(cs[1].Root, root); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, root, "remote", "set-url", "origin", "https://github.com/Mavergreen/shipyard.git")
+		loaded, notes, err := LoadClones(parent)
+		if err != nil || len(notes) != 0 {
+			t.Fatal(err, notes)
+		}
+		got = append(got, names(Scan(loaded, ref)))
+	}
+	if !reflect.DeepEqual(got[0], []string{"all:e_x"}) || !reflect.DeepEqual(got[0], got[1]) {
+		t.Errorf("shipyard and mavergreen-shipyard clones of Mavergreen/shipyard differ: %v", got)
 	}
 }

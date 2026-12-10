@@ -192,3 +192,24 @@ func TestRepoNameFromOrigin(t *testing.T) {
 		t.Errorf("GITHUB_REPOSITORY wins: got %q", got)
 	}
 }
+
+func TestOriginSplitsHostOwnerName(t *testing.T) {
+	dir, git := gitRepo(t, map[string]string{"README": "x\n"})
+	if _, _, _, ok := Origin(dir); ok {
+		t.Errorf("no origin: want ok false")
+	}
+	for url, want := range map[string]string{
+		"https://github.com/Mavergreen/ed25519.git":   "github.com Mavergreen ed25519",
+		"git@github.com:Mavergreen/ed25519.git":       "github.com Mavergreen ed25519",
+		"ssh://git@github.com/Mavergreen/ed25519.git": "github.com Mavergreen ed25519",
+		"ssh://git@github.com:22/Mavergreen/ed25519":  "github.com Mavergreen ed25519",
+		"https://gitlab.example/someone/ed25519.git":  "gitlab.example someone ed25519",
+		"/srv/git/someone/ed25519.git":                " someone ed25519",
+	} {
+		git("config", "remote.origin.url", url)
+		h, o, n, ok := Origin(dir)
+		if got := h + " " + o + " " + n; !ok || got != want {
+			t.Errorf("%s: got %q, want %q", url, got, want)
+		}
+	}
+}

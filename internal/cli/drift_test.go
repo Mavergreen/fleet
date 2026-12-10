@@ -22,7 +22,7 @@ func driftClones(t *testing.T) string {
 	}
 	ents, _ := os.ReadDir(dst)
 	for _, e := range ents {
-		for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		for _, a := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/Mavergreen/" + e.Name() + ".git"}, {"add", "-A"}} {
 			if out, err := exec.Command("git", append([]string{"-C", filepath.Join(dst, e.Name())}, a...)...).CombinedOutput(); err != nil {
 				t.Fatalf("%v %s", err, out)
 			}
@@ -136,5 +136,19 @@ func TestDriftVariantOrder(t *testing.T) {
 	}
 	if want := "b,c d,e a c"; strings.Join(got, " ") != want {
 		t.Fatalf("got %v want %s", got, want)
+	}
+}
+
+func TestDriftPassesCloneNotesToStderr(t *testing.T) {
+	cl := driftClones(t)
+	if out, err := exec.Command("git", "-C", filepath.Join(cl, "delta"), "remote", "set-url", "origin", "https://github.com/someone/delta.git").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	e, out, errb := testEnv()
+	if code := Run([]string{"drift", "--clones", cl, "--shipyard", shipyardDir(t, "")}, e); code != 0 {
+		t.Fatalf("code=%d %q", code, out.String())
+	}
+	if want := "mavergreen-fleet drift: skipping " + filepath.Join(cl, "delta") + ": origin is not a github.com/Mavergreen repo\n"; errb.String() != want {
+		t.Fatalf("stderr %q, want %q", errb.String(), want)
 	}
 }

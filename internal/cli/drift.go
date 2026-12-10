@@ -78,10 +78,13 @@ func runDrift(_ context.Context, e Env, args []string, asJSON bool) int {
 		reference = []drift.Clone{{Name: drift.ReferenceName, Root: shipyardDir}}
 		decisionsPath = filepath.Join(shipyardDir, "drift-decisions")
 	}
-	cs, err := drift.LoadClones(clonesDir)
+	cs, notes, err := drift.LoadClones(clonesDir)
 	if err != nil {
 		fmt.Fprintf(e.Stderr, "mavergreen-fleet drift: %v\n", err)
 		return 2
+	}
+	for _, n := range notes {
+		fmt.Fprintf(e.Stderr, "mavergreen-fleet drift: %s\n", n)
 	}
 	var ds []drift.Decision
 	if decisionsPath != "" {
