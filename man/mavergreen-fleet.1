@@ -31,6 +31,11 @@
 .Op Fl -json
 .Op Ar dir
 .Nm
+.Cm drift
+.Fl -clones Ar dir
+.Op Fl -shipyard Ar dir
+.Op Fl -json
+.Nm
 .Cm audit
 .Fl -shipyard Ar dir
 .Op Fl -json
@@ -109,6 +114,48 @@ Exits 0 when clean, 1 with findings, 2 on a usage error or an unreadable
 A workflow that does not parse, or uses a YAML anchor, alias, custom tag or repeated key, is a
 .Ql workflow-parses
 finding.
+.It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
+Finds where family repos do the same job differently, or duplicate each other, offline.
+.Ar dir
+holds the repos' git clones side by side; repos are compared only within a versioning group.
+Each pending finding prints as
+.Ql id group kind name ,
+then one line per variant with how many repos hold it and which, most first, then what to do.
+.Fl -shipyard
+is shipyard's
+.Pa scripts
+directory, found like
+.Cm check Ns 's
+when omitted; its
+.Pa templates
+are compared as a variant, and its
+.Pa drift-decisions
+file records the maintainer's answers, one per line:
+.Ql id value YYYY-MM-DD repo,repo,... note ,
+with
+.Ql -
+for no repos and
+.Ql #
+for a comment.
+A value of
+.Ql declared
+or
+.Ql fine
+hides the finding until a repo not listed joins the minority; a
+.Ql conform
+decision never hides it.
+A decision whose id matches no current finding is printed under
+.Ql stale decisions:
+(with
+.Fl -json ,
+the output is an object with
+.Ql findings
+and
+.Ql staleDecisions )
+so it can be pruned.
+Exits 0 with no pending findings, 1 with any, 2 on a usage error or an unreadable
+.Ar dir
+or decisions file.
 .It Cm audit Fl -shipyard Ar dir Op Ar repo ...
 Reads each repo's live GitHub settings and compares them with what
 .Ql sh dir/setup-family-repo.sh expected
