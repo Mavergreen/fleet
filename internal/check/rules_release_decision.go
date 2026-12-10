@@ -29,7 +29,7 @@ func releaseDecisionUsed(r *Repo) []Finding {
 				}
 				for i, l := range strings.Split(run.Value, "\n") {
 					if !strings.HasPrefix(strings.TrimSpace(l), "#") && directReleaseNeeded.MatchString(l) {
-						m, warn := msg, r.grandfathered("release-decision", w.Path)
+						m, warn := msg+", or declare '- release-decision:"+w.Path+": <reason>' under INGREDIENTS.md's ## Conformance deviations", r.grandfathered("release-decision", w.Path)
 						if warn {
 							m += " (grandfathered: release-decision " + r.Name + " " + w.Path + ")"
 						}

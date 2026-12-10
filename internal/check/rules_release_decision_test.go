@@ -17,6 +17,7 @@ func TestRuleReleaseDecisionUsed(t *testing.T) {
 	direct := "      - run: |\n          set -e\n          # release-needed.sh is not called here\n          sh \"$SHIPYARD_SCRIPTS/release-needed.sh\" --digest x\n"
 	fs := releaseDecisionUsed(rel(direct))
 	wantFinding(t, "direct", fs, "release-decision-used", "release-decision.sh\" --product <short> --repo \"$GITHUB_REPOSITORY\"")
+	wantFinding(t, "direct", fs, "release-decision-used", "--repo \"$GITHUB_REPOSITORY\", or declare '- release-decision:.github/workflows/release.yml: <reason>' under INGREDIENTS.md's ## Conformance deviations")
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 10 || fs[0].Warn {
 		t.Errorf("direct: want one error at release.yml:10, got %v", fs)
 	}
