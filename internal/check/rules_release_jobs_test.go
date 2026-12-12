@@ -205,7 +205,11 @@ func TestStateRecordedBeforeAppcast(t *testing.T) {
 	wantFinding(t, "different notes", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+sign("dist/OTHER.md")))), "state-recorded-before-appcast", "writes the state marker into dist/RELEASE_NOTES.md but sign_and_appcast.sh signs dist/OTHER.md")
 	wantNone(t, "quoted notes", stateRecordedBeforeAppcast(rel(job("build", "", record("\""+n+"\"")+sign(n)))))
 	folded := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --product x \\\n            --notes-file dist/OTHER.md --pkg p\n"
-	wantFinding(t, "folded", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+folded))), "state-recorded-before-appcast", "signs dist/OTHER.md")
+	fs = stateRecordedBeforeAppcast(rel(job("build", "", record(n)+folded)))
+	wantFinding(t, "folded", fs, "state-recorded-before-appcast", "signs dist/OTHER.md")
+	if len(fs) != 1 || fs[0].Line != 8 {
+		t.Errorf("folded: want one finding at release.yml:8, the sign_and_appcast.sh line, got %v", fs)
+	}
 	one := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file " + n + " --digest d\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --notes-file " + n + "\n"
 	wantNone(t, "one step, record first", stateRecordedBeforeAppcast(rel(job("build", "", one))))
 	reversed := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --notes-file " + n + "\n          sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file " + n + " --digest d\n"
