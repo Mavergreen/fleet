@@ -1,1 +1,1 @@
-The fleet tool's audit command no longer calls a required check unreal when only pull requests or posted statuses produce it.
+The fleet tool's audit command no longer calls a required check unreal when only pull requests or statuses produce it, and lets a repo declare main intentionally unprotected.
