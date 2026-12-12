@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -172,4 +173,31 @@ var consultedKeys = []string{
 	"apple-clang", "artifact-conformance", "macos-runner", "macos-ungated", "msc-template", "packager",
 	"pkg-builder-library", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
 	"renovate-path", "rosetta", "sdk-names", "shipyard-cmake-only", "toolchain-names", "unpinned",
+}
+
+// shellKeys is every deviation only a shipyard script or its artifact checker reads (the checker's
+// every "fail <check>" name is one), plus those a Go rule reads without excusing; TestShellKeysCoverShipyardScripts
+// keeps it covering what the scripts read.
+var shellKeys = map[string]bool{
+	"arm64": true, "arm64-pure-go": true, "base": true, "build-equivalence": true, "build-equivalence-interface": true,
+	"bundle-id": true, "cxxabi": true, "enclosure": true, "enclosure-url": true, "feed": true, "floor": true,
+	"go-trimpath": true, "hold": true, "identifier": true, "ingredients": true, "install-path": true,
+	"kext-sig-exception": true, "launchd-label": true, "length": true, "line": true, "manifest": true,
+	"no-standalone": true, "notes": true, "objc-api": true, "on-target": true, "pin": true, "repository": true,
+	"requires-on-host": true, "scheme": true, "sdk-pin": true, "self-upstream-exclude": true, "slim-host": true,
+	"staged-by": true, "standalone-install-name": true, "standalone-text": true, "unlinked": true, "updater": true,
+	"vendored": true, "version": true,
+}
+
+func knownKey(k string) bool {
+	return shellKeys[k] || slices.Contains(consultedKeys, k)
+}
+
+func knownKeys() []string {
+	out := slices.Clone(consultedKeys)
+	for k := range shellKeys {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

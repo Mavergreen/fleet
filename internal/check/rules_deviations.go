@@ -148,9 +148,15 @@ func parseDeviation(l string) (devLine, string) {
 // deviationsValid: every declared deviation parses as deviations.sh reads it, so no exception is written
 // that no checker honours, and none is wider than its check allows.
 func deviationsValid(r *Repo) []Finding {
-	_, refused := r.deviationEntries()
+	ok, refused := r.deviationEntries()
 	for i := range refused {
 		refused[i].Msg += "; fix the line under INGREDIENTS.md's ## Conformance deviations"
+	}
+	for _, d := range ok {
+		if !knownKey(d.check) {
+			refused = append(refused, Finding{Rule: "deviations-valid", Path: "INGREDIENTS.md", Line: d.line,
+				Msg: `"` + d.check + `" is no deviation any check reads, so it excuses nothing; fix the name or remove the line under INGREDIENTS.md's ## Conformance deviations; known: ` + strings.Join(knownKeys(), ", ")})
+		}
 	}
 	return refused
 }

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Mavergreen/fleet/internal/shipyard"
 )
 
 // keyCase is the smallest repo that makes one rule consult one deviation key: the rule must find
@@ -147,5 +149,61 @@ func TestConsultedKeysMatchSources(t *testing.T) {
 	sort.Strings(want)
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("consultedKeys = %v, sources consult %v", want, got)
+	}
+}
+
+func TestShellKeysCoverShipyardScripts(t *testing.T) {
+	dir, err := shipyard.Scripts(os.Getenv, func(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() })
+	if err != nil {
+		t.Skip(err)
+	}
+	pats := []*regexp.Regexp{
+		regexp.MustCompile(`(?:deviation_reasons?|entry_deviation_reason) (?:"\$[^" ]+" )?([a-z][a-z0-9-]*)`),
+		regexp.MustCompile(`"\$_?check" = ([a-z][a-z0-9-]*)`),
+		regexp.MustCompile(`case "\$_?check" in ([a-z0-9|-]+)\)`),
+	}
+	feed := regexp.MustCompile(`\$1 == "([a-z][a-z0-9-]*)"`)
+	fail := regexp.MustCompile(`(?:^|[^_a-z-])fail ([a-z][a-z0-9-]*) "`)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.sh"))
+	more, _ := filepath.Glob(filepath.Join(dir, "lib", "*.sh"))
+	files = append(files, more...)
+	found := map[string]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "#") {
+				continue
+			}
+			var keys []string
+			for _, p := range pats {
+				for _, m := range p.FindAllStringSubmatch(l, -1) {
+					keys = append(keys, strings.Split(m[1], "|")...)
+				}
+			}
+			if strings.Contains(l, "devs") || strings.Contains(l, "_entries") {
+				for _, m := range feed.FindAllStringSubmatch(l, -1) {
+					keys = append(keys, m[1])
+				}
+			}
+			if filepath.Base(f) == "check-artifact-conformance.sh" {
+				for _, m := range fail.FindAllStringSubmatch(l, -1) {
+					keys = append(keys, m[1])
+				}
+			}
+			for _, k := range keys {
+				found[k] = filepath.Base(f)
+			}
+		}
+	}
+	if len(found) == 0 {
+		t.Fatalf("no deviation kinds found in %s", dir)
+	}
+	for k, f := range found {
+		if !knownKey(k) {
+			t.Errorf("%s reads deviation %q, which is in neither consultedKeys nor shellKeys", f, k)
+		}
 	}
 }

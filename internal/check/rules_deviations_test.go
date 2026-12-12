@@ -65,3 +65,28 @@ func TestRuleVendoredPinned(t *testing.T) {
 	}
 	wantNone(t, "a refused declaration is deviations-valid's", vendoredPinned(pkgRepo(t, ciOK, devs13("- vendored:vendor/up: no component"))))
 }
+
+func TestDeviationsValidUnknownKey(t *testing.T) {
+	fs := deviationsValid(repo(t, map[string]string{"INGREDIENTS.md": devs13("- rossetta:build/b.sh: x")}))
+	if len(fs) != 1 || fs[0].Rule != "deviations-valid" || !strings.Contains(fs[0].Msg, `"rossetta" is no deviation any check reads`) || !strings.Contains(fs[0].Msg, "known:") {
+		t.Fatalf("want one deviations-valid finding naming rossetta and the known keys, got %v", fs)
+	}
+	if i, j := strings.Index(fs[0].Msg, "apple-clang"), strings.Index(fs[0].Msg, "unpinned"); i < 0 || j < i {
+		t.Errorf("known keys should be sorted: %s", fs[0].Msg)
+	}
+	var all []string
+	all = append(all, consultedKeys...)
+	for k := range shellKeys {
+		all = append(all, k)
+	}
+	for _, k := range all {
+		line := "- " + k + ":build/x: a reason"
+		if k == "unlinked" {
+			line = "- unlinked:p.env:K: a reason"
+		}
+		if _, why := parseDeviation(line); why != "" {
+			continue
+		}
+		wantNone(t, k, deviationsValid(repo(t, map[string]string{"INGREDIENTS.md": devs13(line)})))
+	}
+}
