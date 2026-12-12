@@ -244,5 +244,14 @@ func TestStateRecorded(t *testing.T) {
 	wantNone(t, "record in another job", stateRecorded(rel(job("decide", call("release-decision.sh"))+job("build", call(record)))))
 	wantNone(t, "record only", stateRecorded(rel(job("build", call(record)))))
 	wantNone(t, "neither", stateRecorded(rel(job("build", "      - run: true\n"))))
+	const pkg = "#!/bin/sh\nsh \"$SHIPYARD/release-state-record.sh\" --notes-file \"$NOTES\" --digest d\n"
+	inScript := func(script, body string) *Repo {
+		return repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n" + job("decide", call("release-decision.sh")) + job("build", "      - run: sh "+script+"\n"), script: body})
+	}
+	wantNone(t, "record in a script the workflow runs", stateRecorded(inScript("build/package.sh", pkg)))
+	wantFinding(t, "record only in a comment of that script", stateRecorded(inScript("build/package.sh", "#!/bin/sh\n# sh release-state-record.sh\n")), "state-recorded", "never records one")
+	wantFinding(t, "record in a test script", stateRecorded(inScript("tests/package.sh", pkg)), "state-recorded", "never records one")
+	idle := repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n" + job("decide", call("release-decision.sh")), "build/package.sh": pkg})
+	wantFinding(t, "record in a script nothing runs", stateRecorded(idle), "state-recorded", "never records one")
 	wantNone(t, "decision in a comment", stateRecorded(rel(job("build", "      - run: |\n          # sh release-decision.sh\n          true\n"))))
 }

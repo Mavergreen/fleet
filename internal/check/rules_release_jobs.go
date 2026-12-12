@@ -413,12 +413,29 @@ func stateRecordedBeforeAppcast(r *Repo) []Finding {
 	return out
 }
 
-// stateRecorded: a workflow that decides releases by state also records the state it decides on.
+// scriptRecords reports whether a tracked script outside tests/ that jobs run calls release-state-record.sh.
+func (r *Repo) scriptRecords(jobs *yaml.Node) bool {
+	rec := scriptWord("release-state-record.sh")
+	for _, f := range outsideTests(r.sources("*.sh"), true) {
+		if len(scriptCalls(jobs, f)) == 0 {
+			continue
+		}
+		for _, l := range r.liveLines(f, true) {
+			if rec.MatchString(l) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stateRecorded: a workflow that decides releases by state also records the state it decides on,
+// in its run: steps or in a repo script they run.
 func stateRecorded(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {
 		jobs := get(w.Root, "jobs")
-		if len(scriptCalls(jobs, "release-state-record.sh")) > 0 {
+		if len(scriptCalls(jobs, "release-state-record.sh")) > 0 || r.scriptRecords(jobs) {
 			continue
 		}
 		var first *scriptCall

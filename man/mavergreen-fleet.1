@@ -185,7 +185,11 @@ or
 .Pa release-needed.sh
 also calls
 .Pa release-state-record.sh ,
-so the last release can be found by its state line.
+in a
+.Ql run\&:
+step or in a tracked script outside
+.Pa tests/
+that a step names by its path, so the last release can be found by its state line.
 .El
 .Pp
 Among its Renovate rules:
