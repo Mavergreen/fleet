@@ -106,6 +106,7 @@ func Rules() []Rule {
 		{"upstream-file-both-places", upstreamFileBothPlaces},
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
 		{"hook-no-exit", hookNoExit},
+		{"hook-root-guard", hookRootGuard},
 	}
 }
 

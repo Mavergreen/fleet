@@ -1,6 +1,7 @@
 package check
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -80,4 +81,58 @@ func TestRuleHookNoExit(t *testing.T) {
 	}
 	r := pkgRepo(t, ciOK, versioned, "build/pkg.sh", stageScript("preinstall", `"$h"`), "packaging/hook.sh", "#!/bin/sh\nexit 1\n")
 	wantNone(t, "a hook named through a variable", hookNoExit(r))
+}
+
+var touchesSystem = regexp.MustCompile(`launchctl|kextload|open`)
+
+func TestRuleHookRootGuard(t *testing.T) {
+	const msg = "a hook touches the running system outside the root guard, so an install to another volume loads its jobs here; wrap it in if [ -z \"$ROOT\" ]; then …; fi"
+	for _, kind := range []string{"preinstall", "postinstall"} {
+		for _, body := range []string{"launchctl load x\n", "kextload x.kext\n", "open -a X\n", "sudo launchctl load x\n", "/bin/launchctl load x\n",
+			"[ -z \"$ROOT\" ] && launchctl load x\ntrue\n", "if [ -n \"$ROOT\" ]; then\n  launchctl load x\nfi\n",
+			"if [ -z \"$ROOT\" ]; then\n  :\nelse\n  launchctl load x\nfi\n", "if [ -z \"$ROOT\" ]; then :; fi\nlaunchctl load x\n",
+			"[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\nlaunchctl load x\n"} {
+			fs := hookRootGuard(hookRepo(t, kind, "#!/bin/sh\n"+body))
+			wantFinding(t, kind+": "+body, fs, "hook-root-guard", msg)
+			if len(fs) != 1 || fs[0].Path != "packaging/hook.sh" || !touchesSystem.MatchString(strings.Split("#!/bin/sh\n"+body, "\n")[fs[0].Line-1]) {
+				t.Errorf("%s: %q: want one finding at the call, got %v", kind, body, fs)
+			}
+		}
+		for _, body := range []string{"true\n", "if [ -z \"$ROOT\" ]; then\n  launchctl load x\nfi\n", "if [ -z \"$ROOT\" ]; then launchctl load x; fi\n",
+			"if [ -z \"${ROOT}\" ] || [ \"$ROOT\" = / ]; then\n  if true; then\n    kextload x.kext\n  fi\nfi\n", "if test -z \"$ROOT\"; then open -a X; fi\n",
+			"# launchctl load x\n", "echo \"launchctl load x\"\n", "cat <<EOF\nlaunchctl load x\nEOF\n", "launchctl_x=1\n", "launchctl load x\nif then fi (\n"} {
+			wantNone(t, kind+": "+body, hookRootGuard(hookRepo(t, kind, "#!/bin/sh\n"+body)))
+		}
+	}
+	unin := func(body string) []Finding {
+		return hookRootGuard(pkgRepo(t, ciOK, versioned, "tree/libexec/mavergreen/pre-uninstall", "#!/bin/sh\n"+body))
+	}
+	const unmsg = "a pre-uninstall hook touches the running system outside the root guard, so an uninstall from another root unloads its jobs here; start that work after [ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0"
+	for _, body := range []string{"launchctl unload x\n", "launchctl unload x\n[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\n",
+		"if [ -z \"$ROOT\" ]; then launchctl unload x; fi\n", "cat <<EOF\n[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\nEOF\nlaunchctl unload x\n",
+		"if [ \"${MAVERGREEN_ROOT:-/}\" != / ]; then launchctl unload x; fi\n"} {
+		fs := unin(body)
+		wantFinding(t, "pre-uninstall: "+body, fs, "hook-root-guard", unmsg)
+		if len(fs) != 1 || fs[0].Path != "tree/libexec/mavergreen/pre-uninstall" {
+			t.Errorf("pre-uninstall: %q: want one finding, got %v", body, fs)
+		}
+	}
+	for _, body := range []string{"[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\nlaunchctl unload x\n",
+		"if [ \"${MAVERGREEN_ROOT:-/}\" = / ]; then\n  launchctl unload x\nfi\n", "[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0; launchctl unload x\n", "cat <<'MSG'\nrun launchctl unload x\nMSG\n"} {
+		wantNone(t, "pre-uninstall: "+body, unin(body))
+	}
+	fs := hookRootGuard(hookRepo(t, "postinstall", "#!/bin/sh\ntrue\nlaunchctl load x\nif [ -z \"$ROOT\" ]; then launchctl load y; fi\nopen -a X\n"))
+	if len(fs) != 2 || fs[0].Line != 3 || fs[1].Line != 5 {
+		t.Errorf("two unguarded calls: want findings at lines 3 and 5, got %v", fs)
+	}
+	if fs := hookRootGuard(hookRepo(t, "postinstall", "#!/bin/sh\nlaunchctl unload x; launchctl load x\n")); len(fs) != 1 {
+		t.Errorf("two calls on one line: want one finding, got %v", fs)
+	}
+	if fs := hookRootGuard(pkgRepo(t, ciOK, versioned, "build/pkg.sh", stageScript("preinstall", "packaging/hook.sh")+"set -- --postinstall-hook packaging/hook.sh\n", "packaging/hook.sh", "#!/bin/sh\nlaunchctl load x\n")); len(fs) != 1 {
+		t.Errorf("one file as both hooks: want one finding, got %v", fs)
+	}
+	wantNone(t, "a second guard", unin("[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\nlaunchctl unload x\n[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\n"))
+	wantFinding(t, "an unrelated variable", hookRootGuard(hookRepo(t, "postinstall", "#!/bin/sh\nif [ -z \"$ROOTS\" ]; then launchctl load x; fi\n")), "hook-root-guard", "outside the root guard")
+	r := pkgRepo(t, ciOK, versioned, "build/pkg.sh", stageScript("postinstall", `"$h"`), "packaging/hook.sh", "#!/bin/sh\nlaunchctl load x\n")
+	wantNone(t, "a hook named through a variable", hookRootGuard(r))
 }

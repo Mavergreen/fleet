@@ -50,6 +50,7 @@ type ssParser struct {
 	cign       bool
 	aend       int
 	cmd        func(word string, line int, dynamic bool)
+	ifs        func(cond string, from, to int)
 }
 
 var (
@@ -871,11 +872,16 @@ func (p *ssParser) parseCommand() int {
 			return nd
 		case "if":
 			nd := p.newnode("if", l)
+			st := p.TS
 			p.parseList("then", nd, true)
 			p.expectw("then")
+			cond, from := awkSubstr(p.S, st, p.TS-st), p.TL
 			p.body(nd, "fi_else")
-			for {
+			for first := true; ; first = false {
 				p.nextToken()
+				if first && p.ifs != nil {
+					p.ifs(cond, from, p.TL)
+				}
 				if p.TT == "W" && p.TV == "elif" {
 					p.parseList("then", nd, true)
 					p.expectw("then")
@@ -1027,13 +1033,27 @@ type commandHit struct {
 // commandWords lists the words a script runs at command position, with their lines; ok is false
 // when the script does not parse.
 func commandWords(raw []string) (hits []commandHit, ok bool) {
+	hits, _, ok = commandsAndIfs(raw)
+	return hits, ok
+}
+
+// ifBlock is an if's condition, as written, and the lines its then-branch spans, from the then to
+// the elif, else or fi that ends it.
+type ifBlock struct {
+	cond     string
+	from, to int
+}
+
+// commandsAndIfs is commandWords with each if's condition and then-branch lines.
+func commandsAndIfs(raw []string) (hits []commandHit, ifs []ifBlock, ok bool) {
 	if len(raw) == 0 {
-		return nil, true
+		return nil, nil, true
 	}
 	p := &ssParser{raw: raw, n: len(raw), P: 1, LINE: 1, S: strings.Join(raw, "\n") + "\n"}
 	p.L = len(p.S)
 	p.nodes = []ssNode{{}}
 	p.cmd = func(w string, l int, dyn bool) { hits = append(hits, commandHit{w, l, dyn}) }
+	p.ifs = func(c string, from, to int) { ifs = append(ifs, ifBlock{c, from, to}) }
 	p.parseList("top", 0, false)
 	if !p.abort {
 		p.nextToken()
@@ -1041,5 +1061,5 @@ func commandWords(raw []string) (hits []commandHit, ok bool) {
 			p.die("unexpected '" + p.TV + "'")
 		}
 	}
-	return hits, !p.abort
+	return hits, ifs, !p.abort
 }

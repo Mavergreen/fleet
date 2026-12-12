@@ -219,6 +219,25 @@ its last command's status is its verdict, and that line is false on another volu
 A hook passed through a variable alone, such as
 .Ql \(dq$h\(dq ,
 is not read.
+.It Ql hook-root-guard
+Such a hook runs
+.Ql launchctl ,
+.Ql kextload
+or
+.Ql open
+only inside
+.Ql if \&[ -z \(dq$ROOT\(dq \&]; then ... fi ,
+and a tracked
+.Pa libexec/mavergreen/pre-uninstall ,
+which sees
+.Ev MAVERGREEN_ROOT
+and not
+.Ev ROOT ,
+only after
+.Ql \&[ \(dq${MAVERGREEN_ROOT:-/}\(dq = / \&] || exit 0
+or inside an
+.Ql if
+on that test, so an install to another volume does not touch the running system.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

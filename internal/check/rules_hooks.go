@@ -84,7 +84,7 @@ func hookFiles(r *Repo) []string {
 
 var (
 	setErrexit = regexp.MustCompile(`(^|[;&|({[:space:]])set([[:space:]]+[-+][A-Za-z]+)*[[:space:]]+(-[A-Za-z]*e|-o[[:space:]]+errexit)`)
-	rootGuard  = `(\[|test)[[:space:]]+-z[[:space:]]+"?\$(ROOT|\{ROOT\})"?`
+	rootGuard  = `(\[|test)[[:space:]]+-z[[:space:]]+"?\$(ROOT([^A-Za-z0-9_]|$)|\{ROOT\})"?`
 	trailGuard = regexp.MustCompile(`^[[:space:]]*` + rootGuard + `[[:space:]]*\]?[[:space:]]*&&`)
 )
 
@@ -127,6 +127,65 @@ func hookNoExit(r *Repo) []Finding {
 		sort.Ints(at)
 		for _, l := range at {
 			out = append(out, Finding{Rule: "hook-no-exit", Path: h.path, Line: l, Msg: msg})
+		}
+	}
+	return out
+}
+
+var (
+	rootIf        = regexp.MustCompile(rootGuard)
+	uninstallRoot = `\[[[:space:]]+"\$\{MAVERGREEN_ROOT:-/\}"[[:space:]]+=[[:space:]]+/[[:space:]]+\]`
+	uninstallIf   = regexp.MustCompile(uninstallRoot)
+	uninstallExit = regexp.MustCompile(`^[[:space:]]*` + uninstallRoot + `[[:space:]]*\|\|[[:space:]]*exit`)
+)
+
+// hookRootGuard: a hook runs launchctl, kextload or open only inside if [ -z "$ROOT" ]; a
+// pre-uninstall, which sees MAVERGREEN_ROOT and not ROOT, only after [ "${MAVERGREEN_ROOT:-/}" = / ] || exit 0
+// or inside an if on that test.
+func hookRootGuard(r *Repo) []Finding {
+	var out []Finding
+	done := map[string]bool{}
+	for _, h := range r.hooks() {
+		uninstall := h.kind == "pre-uninstall"
+		if done[h.path] {
+			continue
+		}
+		done[h.path] = true
+		lines := strings.Split(string(r.read(h.path)), "\n")
+		words, ifs, ok := commandsAndIfs(lines)
+		if !ok {
+			continue
+		}
+		guard, after := rootIf, 0
+		msg := "a hook touches the running system outside the root guard, so an install to another volume loads its jobs here; wrap it in if [ -z \"$ROOT\" ]; then …; fi"
+		if uninstall {
+			guard = uninstallIf
+			msg = "a pre-uninstall hook touches the running system outside the root guard, so an uninstall from another root unloads its jobs here; start that work after [ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0"
+			for _, w := range words {
+				if uninstallExit.MatchString(lines[w.line-1]) {
+					after = w.line
+					break
+				}
+			}
+		}
+		last := 0
+		for _, w := range words {
+			switch path.Base(w.word) {
+			case "launchctl", "kextload", "open":
+			default:
+				continue
+			}
+			if w.line == last || after > 0 && w.line >= after {
+				continue
+			}
+			inside := false
+			for _, b := range ifs {
+				inside = inside || b.from <= w.line && w.line <= b.to && guard.MatchString(b.cond)
+			}
+			if !inside {
+				last = w.line
+				out = append(out, Finding{Rule: "hook-root-guard", Path: h.path, Line: w.line, Msg: msg})
+			}
 		}
 	}
 	return out
