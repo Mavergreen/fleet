@@ -151,3 +151,46 @@ func TestUpstreamFileBothPlaces(t *testing.T) {
 	reusable := ".github/workflows/reusable.yml"
 	wantNone(t, "reusable workflow", upstreamFileBothPlaces(rel("", ver("")+state(""), reusable, "on: workflow_call\n"+job("      - env: { MAVERICKS_UPSTREAM_FILE: \"${{ inputs.upstream-file }}\" }\n        run: sh \"$SHIPYARD_SCRIPTS/release-state.sh\"\n"))))
 }
+
+func TestStateRecordedBeforeAppcast(t *testing.T) {
+	record := func(notes string) string {
+		return "      - run: sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file " + notes + " --digest d\n"
+	}
+	sign := func(notes string) string {
+		return "      - run: sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --product x --notes-file " + notes + " --pkg p\n"
+	}
+	job := func(name, needs, steps string) string {
+		return "  " + name + ":\n" + needs + "    runs-on: ubuntu-latest\n    steps:\n" + steps
+	}
+	rel := func(jobs string) *Repo {
+		return repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n" + jobs})
+	}
+	const n = "dist/RELEASE_NOTES.md"
+
+	fs := stateRecordedBeforeAppcast(rel(job("build", "", sign(n)+record(n))))
+	wantFinding(t, "sign first", fs, "state-recorded-before-appcast", "release-state-record.sh runs after sign_and_appcast.sh, so the Sparkle dialog lacks the state marker the Release page shows; record the state before signing")
+	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 6 {
+		t.Errorf("sign first: want one finding at release.yml:6, got %v", fs)
+	}
+	wantNone(t, "record first", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+sign(n)))))
+	wantFinding(t, "sign in a job the record needs", stateRecordedBeforeAppcast(rel(job("build", "", sign(n))+job("state", "    needs: build\n", record(n)))), "state-recorded-before-appcast", "runs after sign_and_appcast.sh")
+	wantNone(t, "record in a job the sign needs", stateRecordedBeforeAppcast(rel(job("state", "", record(n))+job("mid", "    needs: [state]\n", "      - run: true\n")+job("build", "    needs: mid\n", sign(n)))))
+	wantFinding(t, "parallel jobs", stateRecordedBeforeAppcast(rel(job("state", "", record(n))+job("build", "", sign(n)))), "state-recorded-before-appcast", "runs after")
+	wantFinding(t, "different notes", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+sign("dist/OTHER.md")))), "state-recorded-before-appcast", "writes the state marker into dist/RELEASE_NOTES.md but sign_and_appcast.sh signs dist/OTHER.md")
+	wantNone(t, "quoted notes", stateRecordedBeforeAppcast(rel(job("build", "", record("\""+n+"\"")+sign(n)))))
+	folded := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --product x \\\n            --notes-file dist/OTHER.md --pkg p\n"
+	wantFinding(t, "folded", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+folded))), "state-recorded-before-appcast", "signs dist/OTHER.md")
+	one := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file " + n + " --digest d\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --notes-file " + n + "\n"
+	wantNone(t, "one step, record first", stateRecordedBeforeAppcast(rel(job("build", "", one))))
+	reversed := "      - run: |\n          sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --notes-file " + n + "\n          sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file " + n + " --digest d\n"
+	wantFinding(t, "one step, sign first", stateRecordedBeforeAppcast(rel(job("build", "", reversed))), "state-recorded-before-appcast", "runs after")
+	bare := "      - run: sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --product x\n"
+	wantNone(t, "sign names no notes", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+bare))))
+	wantNone(t, "record names no notes", stateRecordedBeforeAppcast(rel(job("build", "", "      - run: sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --digest d\n"+sign(n)))))
+	line := "      - run: sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --notes-file A.md --digest d && sh \"$SHIPYARD_SCRIPTS/sign_and_appcast.sh\" --notes-file B.md\n"
+	wantFinding(t, "one line", stateRecordedBeforeAppcast(rel(job("build", "", line))), "state-recorded-before-appcast", "into A.md but sign_and_appcast.sh signs B.md")
+	wantNone(t, "no record", stateRecordedBeforeAppcast(rel(job("build", "", sign(n)))))
+	wantNone(t, "no sign", stateRecordedBeforeAppcast(rel(job("build", "", record(n)))))
+	caller := "  publish:\n    needs: build\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"
+	wantNone(t, "caller job", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+sign(n))+caller)))
+}

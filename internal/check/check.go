@@ -103,6 +103,7 @@ func Rules() []Rule {
 		{"checkout-full-history", checkoutFullHistory},
 		{"required-gate-present", requiredGatePresent},
 		{"upstream-file-both-places", upstreamFileBothPlaces},
+		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
 	}
 }
 

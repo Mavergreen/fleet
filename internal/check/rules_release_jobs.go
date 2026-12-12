@@ -311,3 +311,83 @@ func upstreamFileBothPlaces(r *Repo) []Finding {
 	}
 	return out
 }
+
+var notesFileArg = regexp.MustCompile(`--notes(?:-file)?(?:=|\s+)("[^"]*"|'[^']*'|[^\s;|&)]+)`)
+
+type scriptCall struct {
+	job              string
+	step, order, col int
+	line             int
+	notes            string
+}
+
+func (a scriptCall) precedes(b scriptCall) bool {
+	if a.step != b.step {
+		return a.step < b.step
+	}
+	if a.order != b.order {
+		return a.order < b.order
+	}
+	return a.col < b.col
+}
+
+func scriptCalls(jobs *yaml.Node, script string) []scriptCall {
+	re := scriptWord(script)
+	var out []scriptCall
+	ks, vals := pairs(jobs)
+	for i, j := range vals {
+		for si, s := range stepsOf(get(j, "steps")) {
+			for li, l := range runLines(s) {
+				if !re.MatchString(l.text) {
+					continue
+				}
+				col := re.FindStringIndex(l.text)[0]
+				notes := ""
+				if m := notesFileArg.FindStringSubmatch(l.text[col:]); m != nil {
+					notes = strings.Trim(m[1], `"'`)
+				}
+				out = append(out, scriptCall{ks[i].Value, si, li, col, l.line, notes})
+			}
+		}
+	}
+	return out
+}
+
+// stateRecordedBeforeAppcast: the state marker is written into the notes file before
+// sign_and_appcast.sh renders that same file into the appcast.
+func stateRecordedBeforeAppcast(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		jobs := get(w.Root, "jobs")
+		records := scriptCalls(jobs, "release-state-record.sh")
+		if len(records) == 0 {
+			continue
+		}
+		for _, s := range scriptCalls(jobs, "sign_and_appcast.sh") {
+			upstream := needed(jobs, get(jobs, s.job))
+			var before []scriptCall
+			for _, rc := range records {
+				if upstream[rc.job] || rc.job == s.job && rc.precedes(s) {
+					before = append(before, rc)
+				}
+			}
+			bad := func(msg string) {
+				out = append(out, Finding{Rule: "state-recorded-before-appcast", Path: w.Path, Line: s.line, Msg: msg})
+			}
+			if len(before) == 0 {
+				bad("release-state-record.sh runs after sign_and_appcast.sh, so the Sparkle dialog lacks the state marker the Release page shows; record the state before signing")
+				continue
+			}
+			same := s.notes == ""
+			for _, rc := range before {
+				if rc.notes == "" || rc.notes == s.notes {
+					same = true
+				}
+			}
+			if !same {
+				bad("release-state-record.sh writes the state marker into " + before[0].notes + " but sign_and_appcast.sh signs " + s.notes + ", so the Sparkle dialog lacks the marker the Release page shows; pass both the same --notes-file")
+			}
+		}
+	}
+	return out
+}

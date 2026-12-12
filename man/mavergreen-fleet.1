@@ -163,6 +163,14 @@ every one of them sets it
 input
 .Pc ,
 so the version and the release state read one file.
+.It Ql state-recorded-before-appcast
+Each
+.Pa sign_and_appcast.sh
+call comes after a
+.Pa release-state-record.sh
+call, earlier in its job or in a job it needs, and both name the same
+.Fl -notes-file ,
+so the Sparkle dialog shows the state marker the Release page shows.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.
