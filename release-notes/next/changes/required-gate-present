@@ -1,0 +1,1 @@
+Fleet's check now flags a set of pull request checks that lacks a final required job waiting on every other job.

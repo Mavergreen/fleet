@@ -136,6 +136,16 @@ sets
 on each
 .Ql actions/checkout ,
 since those scripts read the tags.
+.It Ql required-gate-present
+A workflow triggered by
+.Ql pull_request ,
+unless its every job calls a reusable workflow, has a job named
+.Ql required (<stem>)
+that needs every other job, runs
+.Ql if: always()
+and uses
+.Ql Mavergreen/shipyard/.github/actions/required-gate@v1 ,
+so branch protection covers a job added later.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

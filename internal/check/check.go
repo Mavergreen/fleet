@@ -101,6 +101,7 @@ func Rules() []Rule {
 		{"deviation-unused", deviationUnused},
 		{"linux-gate-runs-notes", linuxGateRunsNotes},
 		{"checkout-full-history", checkoutFullHistory},
+		{"required-gate-present", requiredGatePresent},
 	}
 }
 

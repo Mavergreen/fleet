@@ -57,11 +57,7 @@ func stepRuns(step *yaml.Node, script string) bool {
 
 // jobRuns reports whether any step's run: names script.
 func jobRuns(job *yaml.Node, script string) bool {
-	steps := get(job, "steps")
-	if steps == nil {
-		return false
-	}
-	for _, s := range steps.Content {
+	for _, s := range stepsOf(get(job, "steps")) {
 		if stepRuns(s, script) {
 			return true
 		}
@@ -142,7 +138,7 @@ func checkoutFullHistory(r *Repo) []Finding {
 			if reader == "" {
 				continue
 			}
-			for _, s := range get(j, "steps").Content {
+			for _, s := range stepsOf(get(j, "steps")) {
 				u := get(s, "uses")
 				if !strings.HasPrefix(text(u), "actions/checkout@") || text(get(get(s, "with"), "fetch-depth")) == "0" {
 					continue
@@ -150,6 +146,94 @@ func checkoutFullHistory(r *Repo) []Finding {
 				out = append(out, Finding{Rule: "checkout-full-history", Path: w.Path, Line: u.Line,
 					Msg: "job " + ks[i].Value + " runs " + reader + ", which reads the tags, but this actions/checkout is shallow, so the script sees none of them; set fetch-depth: 0 on it"})
 			}
+		}
+	}
+	return out
+}
+
+const requiredGate = "Mavergreen/shipyard/.github/actions/required-gate@v1"
+
+func stepsOf(steps *yaml.Node) []*yaml.Node {
+	if steps == nil {
+		return nil
+	}
+	return steps.Content
+}
+
+func onPullRequest(w Workflow) bool {
+	on := get(w.Root, "on")
+	if on != nil && on.Kind == yaml.MappingNode {
+		return get(on, "pull_request") != nil
+	}
+	for _, s := range scalars(on) {
+		if s == "pull_request" {
+			return true
+		}
+	}
+	return false
+}
+
+// requiredGatePresent: a PR-triggered workflow ends in a required (<stem>) job that needs every other
+// job, runs always() and uses required-gate@v1, so branch protection names one check per workflow.
+func requiredGatePresent(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		if !onPullRequest(w) {
+			continue
+		}
+		ks, vals := pairs(get(w.Root, "jobs"))
+		callers := 0
+		for _, j := range vals {
+			if get(j, "uses") != nil {
+				callers++
+			}
+		}
+		if callers == len(vals) {
+			continue
+		}
+		file := path.Base(w.Path)
+		name := "required (" + strings.TrimSuffix(strings.TrimSuffix(file, ".yml"), ".yaml") + ")"
+		gate := -1
+		for i, j := range vals {
+			if text(get(j, "name")) == name {
+				gate = i
+			}
+		}
+		bad := func(line int, msg string) {
+			out = append(out, Finding{Rule: "required-gate-present", Path: w.Path, Line: line, Msg: msg})
+		}
+		if gate < 0 {
+			line := 1
+			rk, _ := pairs(w.Root.Content[0])
+			for _, k := range rk {
+				if k.Value == "jobs" {
+					line = k.Line
+				}
+			}
+			bad(line, file+" has no "+name+" job needing every other job, so branch protection cannot cover a job added later; add a job named "+name+" with if: always(), needs: on every other job, and a step that uses "+requiredGate+" (SKILL \"The required gate\")")
+			continue
+		}
+		j, line := vals[gate], ks[gate].Line
+		needs := map[string]bool{}
+		for _, n := range scalars(get(j, "needs")) {
+			needs[n] = true
+		}
+		for i, k := range ks {
+			if i != gate && !needs[k.Value] {
+				bad(line, name+" does not need "+k.Value+", so branch protection passes without it; add "+k.Value+" to its needs:")
+			}
+		}
+		if !strings.Contains(text(get(j, "if")), "always()") {
+			bad(line, name+" has no if: always(), so a failed job it needs skips it and branch protection counts the skip as a pass; add if: always()")
+		}
+		uses := false
+		for _, s := range stepsOf(get(j, "steps")) {
+			if u := text(get(s, "uses")); u == requiredGate || r.isShipyard() && u == "./.github/actions/required-gate" {
+				uses = true
+			}
+		}
+		if !uses {
+			bad(line, name+" does not use "+requiredGate+", so it passes whatever the jobs it needs did; add a step that uses it with needs: ${{ toJSON(needs) }}")
 		}
 	}
 	return out
