@@ -10,27 +10,44 @@ import (
 
 // ProducibleContexts is every check-run name GitHub gives a job a workflow on main runs on pull_request.
 func (r *Repo) ProducibleContexts() map[string]bool {
-	out := map[string]bool{}
-	for _, w := range r.Workflows {
-		if onPullRequest(w) {
-			r.jobContexts(w, "", map[string]bool{w.Path: true}, out)
-		}
-	}
+	out, _ := r.contexts()
 	return out
 }
 
-func (r *Repo) jobContexts(w Workflow, prefix string, calling map[string]bool, out map[string]bool) {
+// RemoteCallers is the "<name> / " prefix of every call into another repo's workflow on pull_request.
+func (r *Repo) RemoteCallers() map[string]bool {
+	_, remote := r.contexts()
+	return remote
+}
+
+func (r *Repo) contexts() (out, remote map[string]bool) {
+	out, remote = map[string]bool{}, map[string]bool{}
+	for _, w := range r.Workflows {
+		if onPullRequest(w) {
+			r.jobContexts(w, "", map[string]bool{w.Path: true}, out, remote)
+		}
+	}
+	return out, remote
+}
+
+func (r *Repo) jobContexts(w Workflow, prefix string, calling, out, remote map[string]bool) {
 	ks, vals := pairs(get(w.Root, "jobs"))
 	for i, j := range vals {
 		callee := r.localCall(j)
+		calls := get(j, "uses") != nil
 		for _, n := range displayNames(ks[i].Value, j) {
-			// A skipped caller's run is named after the caller alone.
-			out[prefix+n] = true
+			// A call shows under its caller's bare name only when skipped, which takes an if: or a needs:.
+			if !calls || get(j, "if") != nil || get(j, "needs") != nil {
+				out[prefix+n] = true
+			}
+			if calls && callee == nil {
+				remote[prefix+n+" / "] = true
+			}
 			if callee == nil || calling[callee.Path] {
 				continue
 			}
 			calling[callee.Path] = true
-			r.jobContexts(*callee, prefix+n+" / ", calling, out)
+			r.jobContexts(*callee, prefix+n+" / ", calling, out, remote)
 			delete(calling, callee.Path)
 		}
 	}

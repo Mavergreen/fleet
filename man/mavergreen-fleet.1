@@ -342,11 +342,18 @@ else its key; each matrix leg as
 .Ql name (v1, v2) ;
 a job of a local reusable workflow as
 .Ql caller / callee ,
-a skipped call as
+a call with an
+.Li if
+or
+.Li needs ,
+which can be skipped, also as
 .Ql caller ) ,
 or a check run or commit status of that name is on one of the five most recently updated pull requests' heads, or a commit status on
 .Ql main Ns 's
-head.
+head, or a check run on
+.Ql main Ns 's
+head under a call into another repo's workflow from a workflow that also runs on
+.Ql pull_request .
 A repo that requires any check costs one request from the hourly quota every agent shares for its workflow listing and one per workflow file; a check nothing produces adds up to 12 more for statuses and check runs, about 20 to 25 in all.
 A repo whose
 .Pa INGREDIENTS.md

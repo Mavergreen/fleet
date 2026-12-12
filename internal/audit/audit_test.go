@@ -71,6 +71,7 @@ func good() *fake {
 		"/repos/O/r/branches/main/protection":                               obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
 		"/repos/O/r/actions/secrets":                                        []any{obj{"name": "A"}},
 		"/orgs/O/actions/secrets":                                           []any{obj{"name": "B"}},
+		"/repos/O/r/commits/main/check-runs?per_page=100":                   obj{"check_runs": []any{}},
 		"/repos/O/r/commits/main/status?per_page=100":                       obj{"statuses": []any{}},
 		"/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5": []any{},
 	}}
@@ -455,7 +456,7 @@ func TestMatrixIncludeAndExclude(t *testing.T) {
 
 func TestCallerCalleeIsReal(t *testing.T) {
 	wf := map[string]string{
-		".github/workflows/release.yml":   "on: [push, pull_request]\njobs:\n  self-test:\n    uses: ./.github/workflows/self-test.yml\n  release-gate:\n    name: release gate\n    uses: ./.github/workflows/gate.yml\n",
+		".github/workflows/release.yml":   "on: [push, pull_request]\njobs:\n  build:\n" + job + "  self-test:\n    needs: [build]\n    uses: ./.github/workflows/self-test.yml\n  release-gate:\n    name: release gate\n    if: always()\n    uses: ./.github/workflows/gate.yml\n  plain:\n    uses: ./.github/workflows/gate.yml\n",
 		".github/workflows/self-test.yml": "on: workflow_call\njobs:\n  guest:\n    strategy:\n      matrix:\n        os: ['10.9']\n" + job,
 		".github/workflows/gate.yml":      "on:\n  workflow_call:\njobs:\n  gate:\n" + job,
 	}
@@ -464,6 +465,8 @@ func TestCallerCalleeIsReal(t *testing.T) {
 	wantNotReal(t, "guest (10.9)", wf)
 	wantReal(t, "self-test", wf)
 	wantReal(t, "release gate", wf)
+	wantReal(t, "plain / gate", wf)
+	wantNotReal(t, "plain", wf)
 }
 
 func TestCalleeOnPRIsAlsoBare(t *testing.T) {
@@ -630,10 +633,43 @@ func TestUndecodableWorkflowAborts(t *testing.T) {
 	}
 }
 
-func TestRemoteCallerIsOnlyItsSkippedName(t *testing.T) {
-	wf := map[string]string{".github/workflows/conventions.yml": "on:\n  pull_request:\njobs:\n  conventions:\n    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1\n"}
-	wantReal(t, "conventions", wf)
-	wantNotReal(t, "conventions / conventions", wf)
+const remoteCall = "    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1\n"
+
+func TestRemoteCallerIsBareOnlyWhenItCanBeSkipped(t *testing.T) {
+	never := map[string]string{".github/workflows/conventions.yml": "on: [push, pull_request]\njobs:\n  conventions:\n" + remoteCall}
+	wantNotReal(t, "conventions", never)
+	wantNotReal(t, "conventions / conventions", never)
+	wantReal(t, "publish", map[string]string{".github/workflows/release.yml": "on: [push, pull_request]\njobs:\n  publish:\n    if: github.event_name == 'push'\n" + remoteCall})
+}
+
+func TestRemoteCallRunOnMainHeadIsReal(t *testing.T) {
+	f := good()
+	requires(f, "conventions / conventions")
+	files(f, map[string]string{".github/workflows/conventions.yml": "on: [push, pull_request]\njobs:\n  conventions:\n" + remoteCall})
+	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "conventions / conventions"}}}
+	if fs := collect(t, f, "r"); len(fs) != 0 {
+		t.Fatal(fs)
+	}
+}
+
+func TestMainHeadRunNeedsAPRRemoteCaller(t *testing.T) {
+	for _, wf := range []map[string]string{
+		{".github/workflows/conventions.yml": "on: push\njobs:\n  conventions:\n" + remoteCall},
+		{".github/workflows/conventions.yml": "on: [push, pull_request]\njobs:\n  conventions:\n" + job},
+		{".github/workflows/conventions.yml": "on: [push, pull_request]\njobs:\n  conventions:\n    uses: ./.github/workflows/c.yml\n",
+			".github/workflows/c.yml": "on: workflow_call\njobs:\n  lint:\n" + job},
+	} {
+		f := good()
+		requires(f, "conventions / conventions")
+		files(f, wf)
+		f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "conventions / conventions"}}}
+		wantOne(t, collect(t, f, "r"), "required-checks-real", `"conventions / conventions"`)
+		for _, c := range f.calls {
+			if strings.HasSuffix(c, "/commits/main/check-runs?per_page=100") {
+				t.Fatalf("read main's check runs with no remote caller on pull_request: %v", f.calls)
+			}
+		}
+	}
 }
 
 func TestCheckRunOnRecentPRHeadIsReal(t *testing.T) {
@@ -683,4 +719,12 @@ func TestEmptyMatrixValuesAreLeftOut(t *testing.T) {
 	wantReal(t, "t (x, y)", wf)
 	wantNotReal(t, "t (x, , y)", wf)
 	wantReal(t, "t", wf)
+}
+
+func TestMainHeadRunCountsOnlyUnderARemoteCaller(t *testing.T) {
+	f := good()
+	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"conventions / conventions", "codex-build"}}}
+	files(f, map[string]string{".github/workflows/conventions.yml": "on: [push, pull_request]\njobs:\n  conventions:\n" + remoteCall})
+	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "conventions / conventions"}, obj{"name": "codex-build"}}}
+	wantOne(t, collect(t, f, "r"), "required-checks-real", `"codex-build"`)
 }

@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/Mavergreen/fleet/internal/check"
 	"github.com/Mavergreen/fleet/internal/ghapi"
@@ -228,12 +230,14 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 		}
 		missing = left
 	}
+	var remote map[string]bool
 	if len(missing) > 0 {
 		r, ok, err := workflows(ctx, c, repo, base, cannot)
 		if !ok || err != nil {
 			return nil, false, err
 		}
 		drop(r.ProducibleContexts())
+		remote = r.RemoteCallers()
 	}
 	statuses := func(ref string) (bool, error) {
 		var st struct {
@@ -289,6 +293,30 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 			}
 			drop(real)
 		}
+	}
+	// A run under a remote call that also runs on pull_request is one a pull request gets too.
+	var called []string
+	for _, n := range missing {
+		for p := range remote {
+			if strings.HasPrefix(n, p) {
+				called = append(called, n)
+			}
+		}
+	}
+	if len(called) > 0 {
+		var runs struct {
+			CheckRuns []struct {
+				Name string `json:"name"`
+			} `json:"check_runs"`
+		}
+		if ok, err := get(base+"/commits/main/check-runs?per_page=100", &runs); !ok || err != nil {
+			return nil, false, err
+		}
+		real := map[string]bool{}
+		for _, r := range runs.CheckRuns {
+			real[r.Name] = slices.Contains(called, r.Name)
+		}
+		drop(real)
 	}
 	return missing, true, nil
 }
