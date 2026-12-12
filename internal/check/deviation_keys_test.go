@@ -207,3 +207,33 @@ func TestShellKeysCoverShipyardScripts(t *testing.T) {
 		}
 	}
 }
+
+func TestMessagesNameTheirKey(t *testing.T) {
+	for _, c := range keyCases() {
+		switch c.key {
+		case "msc-template", "registry-read", "sdk-names", "shipyard-cmake-only":
+		default:
+			continue
+		}
+		c := c
+		t.Run(c.key, func(t *testing.T) {
+			files := map[string]string{"INGREDIENTS.md": versioned, ".github/workflows/release.yml": ciOK}
+			for k, v := range c.files {
+				files[k] = v
+			}
+			dir, _ := gitRepo(t, files)
+			r := load(t, dir)
+			if c.shipyard != nil {
+				r.Shipyard = tree(t, c.shipyard)
+			}
+			fs := hardFindings(c.run(r), c.rule)
+			if len(fs) == 0 {
+				t.Fatal("no finding")
+			}
+			want := "or declare '- " + c.key + ":" + c.glob + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"
+			if !strings.Contains(fs[0].Msg, want) {
+				t.Errorf("message %q lacks %q", fs[0].Msg, want)
+			}
+		})
+	}
+}

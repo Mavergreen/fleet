@@ -220,7 +220,7 @@ func noUserPackageRegistry(r *Repo) []Finding {
 			continue
 		}
 		out = append(out, Finding{Rule: "no-user-package-registry", Path: f,
-			Msg: "reads the CMake user package registry (the ~/.cmake export(PACKAGE) tree), which nothing writes any more; source msc.sh (it asks the shipyard-cmake launcher and exports SHIPYARD_SCRIPTS), or use $SHIPYARD_SCRIPTS in CI"})
+			Msg: "reads the CMake user package registry (the ~/.cmake export(PACKAGE) tree), which nothing writes any more; source msc.sh (it asks the shipyard-cmake launcher and exports SHIPYARD_SCRIPTS), or use $SHIPYARD_SCRIPTS in CI" + ", or declare '- registry-read:" + f + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"})
 	}
 	return out
 }

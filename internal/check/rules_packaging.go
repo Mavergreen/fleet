@@ -109,7 +109,7 @@ func mscCanonical(r *Repo) []Finding {
 		}
 		out = append(out, Finding{Rule: "msc-canonical", Path: f, Line: n + 1,
 			Msg: f + " is not shipyard's canonical msc.sh: line " + fmt.Sprint(n+1) + " has " + at(hl) + " where the template has " + at(wl) +
-				"; copy it from shipyard: cp \"$SHIPYARD_SCRIPTS/templates/msc.sh\" " + f + " (never edit your copy -- change the template)"})
+				"; copy it from shipyard: cp \"$SHIPYARD_SCRIPTS/templates/msc.sh\" " + f + " (never edit your copy -- change the template)" + ", or declare '- msc-template:" + f + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"})
 	}
 	return out
 }

@@ -30,7 +30,7 @@ func sdkNames(r *Repo) []Finding {
 			if m := oldSdkName.FindString(l); m != "" {
 				out = append(out, Finding{Rule: "sdk-names", Path: f, Line: i + 1,
 					Msg: "uses the retired SDK name " + oldSdkWord.FindString(m) +
-						"; the SDKs install as sdk10-9 / sdk11-3 (/usr/local/mavergreen/sdk10-9, dev.mavergreen.longboat.sdk10-9)"})
+						"; the SDKs install as sdk10-9 / sdk11-3 (/usr/local/mavergreen/sdk10-9, dev.mavergreen.longboat.sdk10-9)" + ", or declare '- sdk-names:" + f + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"})
 			}
 		}
 	}
