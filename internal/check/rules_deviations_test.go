@@ -79,12 +79,24 @@ func TestDeviationsValidUnknownKey(t *testing.T) {
 	for k := range shellKeys {
 		all = append(all, k)
 	}
+	shaped := map[string]string{
+		"unlinked":     "- unlinked:p.env:K: a reason",
+		"vendored":     "- vendored:vendor/up: up: a reason",
+		"staged-by":    "- staged-by:lib: a reason",
+		"objc-api":     "- objc-api:a.dylib: evidence=f.md#r1 a reason",
+		"macos-runner": "- macos-runner:ci.yml:build: a reason",
+		"on-target":    "- on-target: a reason",
+	}
+	for k := range shaped {
+		all = append(all, k)
+	}
 	for _, k := range all {
 		line := "- " + k + ":build/x: a reason"
-		if k == "unlinked" {
-			line = "- unlinked:p.env:K: a reason"
+		if l, ok := shaped[k]; ok {
+			line = l
 		}
 		if _, why := parseDeviation(line); why != "" {
+			t.Errorf("%q is refused as a declaration (%s); give %s a valid line", line, why, k)
 			continue
 		}
 		wantNone(t, k, deviationsValid(repo(t, map[string]string{"INGREDIENTS.md": devs13(line)})))
