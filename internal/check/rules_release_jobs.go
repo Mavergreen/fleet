@@ -404,3 +404,28 @@ func stateRecordedBeforeAppcast(r *Repo) []Finding {
 	}
 	return out
 }
+
+// stateRecorded: a workflow that decides releases by state also records the state it decides on.
+func stateRecorded(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		jobs := get(w.Root, "jobs")
+		if len(scriptCalls(jobs, "release-state-record.sh")) > 0 {
+			continue
+		}
+		var first *scriptCall
+		name := ""
+		for _, script := range []string{"release-decision.sh", "release-needed.sh"} {
+			for _, c := range scriptCalls(jobs, script) {
+				if first == nil || c.line < first.line {
+					c := c
+					first, name = &c, script
+				}
+			}
+		}
+		if first != nil {
+			out = append(out, Finding{Rule: "state-recorded", Path: w.Path, Line: first.line, Msg: name + " finds the last release by its Mavergreen-State line, but this workflow never records one, so every push to main decides to publish again; run release-state.sh then release-state-record.sh --notes-file on the notes before packaging"})
+		}
+	}
+	return out
+}

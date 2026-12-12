@@ -204,3 +204,35 @@ func TestStateRecordedBeforeAppcast(t *testing.T) {
 	caller := "  publish:\n    needs: build\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"
 	wantNone(t, "caller job", stateRecordedBeforeAppcast(rel(job("build", "", record(n)+sign(n))+caller)))
 }
+
+func TestStateRecorded(t *testing.T) {
+	call := func(script string) string {
+		return "      - run: sh \"$SHIPYARD_SCRIPTS/" + script + "\" --product x\n"
+	}
+	job := func(name, steps string) string {
+		return "  " + name + ":\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+	}
+	rel := func(jobs string) *Repo {
+		return repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n" + jobs})
+	}
+	const record = "release-state-record.sh"
+
+	fs := stateRecorded(rel(job("decide", call("release-decision.sh"))))
+	wantFinding(t, "decision, no record", fs, "state-recorded", "release-decision.sh finds the last release by its Mavergreen-State line, but this workflow never records one, so every push to main decides to publish again; run release-state.sh then release-state-record.sh --notes-file on the notes before packaging")
+	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 6 {
+		t.Errorf("decision, no record: want one finding at release.yml:6, got %v", fs)
+	}
+	fs = stateRecorded(rel(job("decide", call("release-needed.sh"))))
+	wantFinding(t, "needed, no record", fs, "state-recorded", "release-needed.sh finds the last release by its Mavergreen-State line")
+	if len(fs) != 1 {
+		t.Errorf("needed, no record: want one finding, got %v", fs)
+	}
+	fs = stateRecorded(rel(job("a", call("release-needed.sh")) + job("b", call("release-decision.sh"))))
+	if len(fs) != 1 || fs[0].Line != 6 || !strings.HasPrefix(fs[0].Msg, "release-needed.sh ") {
+		t.Errorf("both calls: want one finding at line 6 naming release-needed.sh, got %v", fs)
+	}
+	wantNone(t, "record in another job", stateRecorded(rel(job("decide", call("release-decision.sh"))+job("build", call(record)))))
+	wantNone(t, "record only", stateRecorded(rel(job("build", call(record)))))
+	wantNone(t, "neither", stateRecorded(rel(job("build", "      - run: true\n"))))
+	wantNone(t, "decision in a comment", stateRecorded(rel(job("build", "      - run: |\n          # sh release-decision.sh\n          true\n"))))
+}

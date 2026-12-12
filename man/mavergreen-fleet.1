@@ -173,6 +173,14 @@ call comes after a
 call, earlier in its job or in a job it needs, and both name the same
 .Fl -notes-file ,
 so the Sparkle dialog shows the state marker the Release page shows.
+.It Ql state-recorded
+A workflow whose jobs call
+.Pa release-decision.sh
+or
+.Pa release-needed.sh
+also calls
+.Pa release-state-record.sh ,
+so the last release can be found by its state line.
 .El
 .Pp
 Among its Renovate rules:
