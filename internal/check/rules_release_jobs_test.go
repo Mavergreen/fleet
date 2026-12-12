@@ -231,6 +231,10 @@ func TestStateRecorded(t *testing.T) {
 	if len(fs) != 1 || fs[0].Line != 6 || !strings.HasPrefix(fs[0].Msg, "release-needed.sh ") {
 		t.Errorf("both calls: want one finding at line 6 naming release-needed.sh, got %v", fs)
 	}
+	fs = stateRecorded(rel(job("a", call("release-decision.sh")) + job("b", call("release-needed.sh"))))
+	if len(fs) != 1 || fs[0].Line != 6 || !strings.HasPrefix(fs[0].Msg, "release-decision.sh ") {
+		t.Errorf("decision then needed: want one finding at line 6 naming release-decision.sh, got %v", fs)
+	}
 	wantNone(t, "record in another job", stateRecorded(rel(job("decide", call("release-decision.sh"))+job("build", call(record)))))
 	wantNone(t, "record only", stateRecorded(rel(job("build", call(record)))))
 	wantNone(t, "neither", stateRecorded(rel(job("build", "      - run: true\n"))))
