@@ -1,0 +1,153 @@
+name: release
+
+# spec: INGREDIENTS.md "Release model" -- auto-cut on main, shipyard's shape: every push to main
+#       that ships something builds, gates and publishes the counter's v1.0.N, then moves @v1
+#       forward; a pull request builds and gates only
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      local_release:
+        description: Accepted for the family's shape; every push to main already releases
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# spec: claude-plugins/mavergreen/skills/mavergreen-conventions/SKILL.md check 1b -- a run that can
+#       publish is alone in its group and cancelled by nothing; only a pull request supersedes
+concurrency:
+  group: >-
+    release-${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main')
+                && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.ver.outputs.full }}
+      tag: ${{ steps.ver.outputs.tag }}
+      publish: ${{ steps.ver.outputs.release }}
+      mode: ${{ steps.ver.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - id: ver
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          LOCAL_RELEASE: ${{ inputs.local_release }}
+        run: |
+          set -eu
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          tag="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product mavericks-vm --mode "$mode")"
+          rel=no
+          # spec: SKILL.md "Versioning" -- only a push to main or an explicit dispatch publishes, and a push that ships nothing does not
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|workflow_dispatch:refs/heads/main)
+              rel="$(sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --shipping --product mavericks-vm --sha "$GITHUB_SHA" --mode "$mode")" ;;
+          esac
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product mavericks-vm --version "$tag" --sha "$GITHUB_SHA" \
+            --mode "$mode" --publishing "$rel"
+          { echo "full=${tag#v}"; echo "tag=$tag"; echo "release=$rel"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v} tag=$tag publish=$rel mode=$mode"
+
+  build:
+    needs: version-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the notes generator refuses a shallow clone
+
+      - name: Install mavericks-shipyard
+        uses: Mavergreen/shipyard/.github/actions/install@v1
+
+      - name: Install bats, shellcheck and qemu-img
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats shellcheck qemu-utils
+
+      - name: Record the pre-build tree
+        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
+
+      - name: Run the repo's tests
+        run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: The build must not have written into the source tree
+        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
+
+      # spec: claude-plugins/mavergreen/skills/mavergreen-conventions/SKILL.md check 14 -- the body
+      #       comes from the shared generator; an Action is consumed by its tag, so the release is
+      #       its notes alone (INGREDIENTS.md "Conformance deviations")
+      - name: Release notes
+        run: |
+          set -eu
+          mkdir -p release
+          sh "$SHIPYARD_SCRIPTS/release-notes.sh" \
+            --tag '${{ needs.version-check.outputs.tag }}' --version '${{ needs.version-check.outputs.version }}' \
+            --product mavericks-vm --out release/RELEASE_NOTES.md
+          ls -l release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mavericks-vm
+          path: release/*
+
+  # spec: tests/self_test_workflow.bats -- the real-guest self-test of this very commit: unit tests
+  #       caught none of the defects it found, and @v1 reaches every consumer within minutes
+  self-test:
+    needs: [version-check, build]
+    if: needs.version-check.outputs.publish == 'yes'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/self-test.yml
+    secrets: inherit
+
+  publish:
+    needs: [version-check, build, self-test]
+    if: needs.version-check.outputs.publish == 'yes'
+    permissions:
+      contents: write
+    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
+    with:
+      version: ${{ needs.version-check.outputs.tag }}
+      product: mavericks-vm
+      release-mode: ${{ needs.version-check.outputs.mode }}
+      artifact: mavericks-vm
+      assets: none
+
+  major-tag:
+    needs: [version-check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Move the major tag
+        run: |
+          set -eu
+          major='${{ needs.version-check.outputs.tag }}'; major="${major%%.*}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # platform: an unconditional force-push let two overlapping releases move shipyard's v1
+          #           BACKWARDS on 2026-09-16; moving only forward is monotonic in any finishing order
+          git fetch --force origin "refs/tags/$major:refs/tags/$major" 2>/dev/null || true
+          if git rev-parse -q --verify "$major^{commit}" >/dev/null 2>&1 \
+             && git merge-base --is-ancestor HEAD "$major^{commit}"; then
+            echo "$major is already at or ahead of $(git rev-parse --short HEAD); leaving it alone"
+            exit 0
+          fi
+          git tag -f -a "$major" -m "$major -> ${{ needs.version-check.outputs.tag }}"
+          git push -f origin "$major"
+          echo "moved $major -> $(git rev-parse --short HEAD)"

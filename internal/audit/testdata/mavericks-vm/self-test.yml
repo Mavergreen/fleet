@@ -1,0 +1,199 @@
+name: self-test
+
+# spec: docs/superpowers/plans/2026-10-06-mavericks-vm.md Task 12 (in packer-plugin-macosx) -- the
+#       Action used on itself against the real cached guest: one guest per job (each binds the same
+#       SSH port), so the sync modes, the instruction-set levels and a CPU model are a matrix.
+# spec: tests/self_test_workflow.bats -- one warm job builds and pushes the shared guest if its key
+#       is cold, and the matrix waits for it: on a cold key, three jobs that each built and pushed
+#       the same guest raced (Actions run 37539764898), and the matrix should test the hit every
+#       consumer gets
+# spec: tests/self_test_workflow.bats -- a push to main runs this from release.yml, which publishes
+#       only once it passes; a pull request runs it here
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: >-
+    self-test-${{ github.event_name == 'pull_request'
+                  && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  warm:
+    # spec: README.md -- a fork's pull request has no image-key, and is told so by the Action itself;
+    #       skipping it here keeps a fork's PR from going red for that alone
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # spec: tests/self_test_workflow.bats -- the space check's thresholds are measured peaks:
+      #       free space on the data disk every 5 s, with its time, while the Action runs (the sampler outlives
+      #       this step, to the end of the job)
+      - name: Sample the data disk while the Action runs
+        run: |
+          df -Pk /mnt | awk 'NR == 2 { print $4 }' > "$RUNNER_TEMP/free-before.kib"
+          ( while :; do echo "$(date -u +%H:%M:%S) $(df -Pk /mnt | awk 'NR == 2 { print $4 }')" >> "$RUNNER_TEMP/free.kib"; sleep 5; done ) > /dev/null 2>&1 &
+      - uses: ./
+        id: vm
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          debug-on-error: true
+          sync: 'no'
+          run: test "$(sw_vers -productVersion)" = 10.9.5
+      # spec: tests/self_test_workflow.bats -- what a failed run kept, never an image
+      - name: Keep the guest's logs
+        if: failure() && steps.vm.outputs.logs-dir != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: mavericks-vm-logs-warm-${{ github.run_attempt }}
+          path: ${{ steps.vm.outputs.logs-dir }}
+          retention-days: 30
+      # spec: tests/self_test_workflow.bats -- a cancelled job (Actions run 41501371727, at the 6 h limit) has its
+      #       processes killed, so the Action keeps nothing; packer's logs and the serial console are still on the
+      #       data disk, and only they are kept
+      - name: Keep packer's logs of a cancelled build
+        if: cancelled() && env.MVM_DATA_DIR != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: mavericks-vm-logs-warm-cancelled-${{ github.run_attempt }}
+          path: |
+            ${{ env.MVM_DATA_DIR }}/build/packer-build.log
+            ${{ env.MVM_DATA_DIR }}/build/packer-debug.log
+            ${{ env.MVM_DATA_DIR }}/build/templates/*/output-*-install.log
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: The data disk's peak use
+        if: always()
+        run: |
+          before="$(cat "$RUNNER_TEMP/free-before.kib")"; low="$(sort -n -k2 "$RUNNER_TEMP/free.kib" | head -n 1)"
+          echo "peak use: $(( (before - ${low#* }) / 1024 / 1024 )) GiB at ${low%% *} UTC (free before: $(( before / 1024 / 1024 )) GiB, lowest: $(( ${low#* } / 1024 / 1024 )) GiB)"
+          echo "::group::the data disk's use by minute (UTC, the most in each minute)"
+          awk -v b="$before" '{ m = substr($1, 1, 5); if (!(m in lo)) { order[++n] = m; lo[m] = $2 } else if ($2 < lo[m]) lo[m] = $2 }
+            END { for (i = 1; i <= n; i++) printf "%s %d GiB\n", order[i], (b - lo[order[i]]) / 1048576 }' "$RUNNER_TEMP/free.kib"
+          echo "::endgroup::"
+
+  guest:
+    needs: warm
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # spec: tests/self_test_workflow.bats -- each instruction-set level, proven by what 10.9
+          #       reports (has) and by what runs (has) and faults (faults); under KVM a level
+          #       guarantees no more than that, so BMI on none and everything on avx go unchecked
+          # spec: tests/self_test_workflow.bats -- this row also asks for the desktop session; it is
+          #       picked by its cpu-isa, since a new key would rename the job, and main requires each
+          #       guest job by its name
+          - { sync: rsync, cpu-isa: none, brand: Penryn, has: '', faults: 'avx avx2 fma' }
+          # spec: tests/inputs.bats -- Nehalem names no vendor, so the Action adds GenuineIntel's
+          - { sync: scp, cpu-model: Nehalem, brand: Nehalem, has: '', faults: 'avx avx2 fma' }
+          - { sync: tar, cpu-isa: avx, brand: Sandy Bridge, has: avx, faults: '' }
+          - { sync: rsync, cpu-isa: avx2, brand: Ivy Bridge, has: 'avx avx2 fma bmi1 bmi2', faults: '' }
+          # spec: tests/self_test_workflow.bats -- neither cpu-isa nor cpu-model: the default, which is none
+          - { sync: rsync, brand: Penryn, cache-store: repo, has: '', faults: 'avx avx2 fma' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record the runner
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; grep -m1 vendor_id /proc/cpuinfo
+          df -h / /mnt; nproc; free -g
+      # spec: tests/self_test_workflow.bats -- the space check's thresholds are measured peaks:
+      #       free space on the data disk every 5 s, with its time, while the Action runs (the sampler outlives
+      #       this step, to the end of the job)
+      - name: Sample the data disk while the Action runs
+        run: |
+          df -Pk /mnt | awk 'NR == 2 { print $4 }' > "$RUNNER_TEMP/free-before.kib"
+          ( while :; do echo "$(date -u +%H:%M:%S) $(df -Pk /mnt | awk 'NR == 2 { print $4 }')" >> "$RUNNER_TEMP/free.kib"; sleep 5; done ) > /dev/null 2>&1 &
+      - uses: ./
+        id: vm
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          sync: ${{ matrix.sync }}
+          cpu-isa: ${{ matrix.cpu-isa || '' }}
+          cpu-model: ${{ matrix.cpu-model || '' }}
+          cache-store: ${{ matrix.cache-store || 'auto' }}
+          aqua-session: ${{ matrix.cpu-isa == 'none' && 'true' || 'false' }}
+          debug-on-error: true
+          envs: 'ROUNDTRIP'
+          run: |
+            test "$(sw_vers -productVersion)" = 10.9.5
+            test "$(sw_vers -buildVersion)" = 13F1911
+            for u in https://github.com/ https://release-assets.githubusercontent.com/ https://downloads.claude.ai/claude-code-releases/latest; do /usr/bin/curl -sS --connect-timeout 20 --max-time 60 -o /dev/null "$u" || { echo "TLS to $u failed"; exit 1; }; done
+            pkgutil --pkgs | grep -q '^Wowfunhappy\.AquaTransport$' || { echo "the Aqua Transport layer is not installed in the guest (no Wowfunhappy.AquaTransport package)"; exit 1; }
+            sysctl -n machdep.cpu.brand_string | grep -q '${{ matrix.brand }}'
+            words=" $(sysctl -n machdep.cpu.features machdep.cpu.leaf7_features | tr '\n' ' ') "
+            for n in avx avx2 fma bmi1 bmi2; do
+              case $n in avx) t=AVX1.0 ;; avx2) t=AVX2 ;; fma) t=FMA ;; bmi1) t=BMI1 ;; bmi2) t=BMI2 ;; esac
+              case ' ${{ matrix.has }} ' in *" $n "*) want=yes ;; *) want=no ;; esac
+              case "$words" in *" $t "*) got=yes ;; *) got=no ;; esac
+              [ "$want" = "$got" ] || { echo "10.9 reports $t: $got, want $want"; exit 1; }
+            done
+            case "$words" in *" OSXSAVE "*) xsave=yes ;; *) xsave=no ;; esac
+            want=yes; [ -n '${{ matrix.has }}' ] || want=no
+            [ "$xsave" = "$want" ] || { echo "10.9 reports OSXSAVE: $xsave, want $want"; exit 1; }
+            for n in ${{ matrix.has }}; do python tests/isa-probe.py $n || { echo "$n did not run"; exit 1; }; done
+            for n in ${{ matrix.faults }}; do
+              s=0; python tests/isa-probe.py $n 2> /dev/null || s=$?
+              [ $s -eq 132 ] || { echo "$n: status $s, want 132 (SIGILL)"; exit 1; }
+            done
+            test "$(pwd)" = "$GITHUB_WORKSPACE" || test "$(pwd)" = '${{ github.workspace }}'
+            printf '%s\n' "$ROUNDTRIP" > roundtrip.txt
+        env:
+          ROUNDTRIP: from the guest via ${{ matrix.sync }}
+      # spec: tests/self_test_workflow.bats -- what a failed run kept, never an image
+      - name: Keep the guest's logs
+        if: failure() && steps.vm.outputs.logs-dir != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: mavericks-vm-logs-guest-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ steps.vm.outputs.logs-dir }}
+          retention-days: 30
+      # spec: tests/self_test_workflow.bats -- a cancelled job (Actions run 41501371727, at the 6 h limit) has its
+      #       processes killed, so the Action keeps nothing; packer's logs and the serial console are still on the
+      #       data disk, and only they are kept
+      - name: Keep packer's logs of a cancelled build
+        if: cancelled() && env.MVM_DATA_DIR != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: mavericks-vm-logs-guest-${{ strategy.job-index }}-cancelled-${{ github.run_attempt }}
+          path: |
+            ${{ env.MVM_DATA_DIR }}/build/packer-build.log
+            ${{ env.MVM_DATA_DIR }}/build/packer-debug.log
+            ${{ env.MVM_DATA_DIR }}/build/templates/*/output-*-install.log
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: The data disk's peak use
+        if: always()
+        run: |
+          before="$(cat "$RUNNER_TEMP/free-before.kib")"; low="$(sort -n -k2 "$RUNNER_TEMP/free.kib" | head -n 1)"
+          echo "peak use: $(( (before - ${low#* }) / 1024 / 1024 )) GiB at ${low%% *} UTC (free before: $(( before / 1024 / 1024 )) GiB, lowest: $(( ${low#* } / 1024 / 1024 )) GiB)"
+          echo "::group::the data disk's use by minute (UTC, the most in each minute)"
+          awk -v b="$before" '{ m = substr($1, 1, 5); if (!(m in lo)) { order[++n] = m; lo[m] = $2 } else if ($2 < lo[m]) lo[m] = $2 }
+            END { for (i = 1; i <= n; i++) printf "%s %d GiB\n", order[i], (b - lo[order[i]]) / 1048576 }' "$RUNNER_TEMP/free.kib"
+          echo "::endgroup::"
+      - name: The guest's file came back
+        run: test "$(cat roundtrip.txt)" = 'from the guest via ${{ matrix.sync }}'
+      - name: Later steps reach the guest
+        shell: mavericks {0}
+        run: test "$(sw_vers -productVersion)" = 10.9.5
+      # spec: tests/self_test_workflow.bats -- aqua-session, proven where it runs: a command over
+      #       ssh is outside any login, one through the helper is in Aqua, and an app opened there starts
+      - name: The desktop session
+        if: matrix.cpu-isa == 'none'
+        shell: mavericks {0}
+        run: |
+          test "$(launchctl managername)" = Background
+          test "$(/usr/local/bin/guest-macosx-aqua launchctl managername)" = Aqua
+          /usr/local/bin/guest-macosx-aqua open -a TextEdit
+          i=0
+          until ps -axo user=,comm= | grep -q "^$(id -un) .*/TextEdit$"; do
+            i=$((i + 1)); [ "$i" -lt 30 ] || { echo "TextEdit did not start within 30s"; exit 1; }; sleep 1
+          done

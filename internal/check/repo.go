@@ -108,8 +108,7 @@ func Load(dir string) (*Repo, []Finding, error) {
 	return r, findings, nil
 }
 
-// FromFiles is the Repo named name that files (path to contents) make, as the audit reads them from
-// GitHub: workflows under .github/workflows and INGREDIENTS.md. A workflow Load would refuse is left out.
+// FromFiles is the Repo of in-memory workflows and INGREDIENTS.md, leaving out what Load refuses.
 func FromFiles(name string, files map[string][]byte) *Repo {
 	r := &Repo{Name: name, Ingredients: string(files["INGREDIENTS.md"])}
 	var paths []string
@@ -127,8 +126,6 @@ func FromFiles(name string, files map[string][]byte) *Repo {
 	return r
 }
 
-// parseWorkflow parses b, the workflow at rel; ok is false, with the workflow-parses finding, when
-// it does not parse or uses what the readers refuse.
 func parseWorkflow(rel string, b []byte) (Workflow, Finding, bool) {
 	var n yaml.Node
 	if err := yaml.Unmarshal(b, &n); err != nil {

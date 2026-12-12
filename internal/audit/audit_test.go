@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -64,16 +65,17 @@ type obj = map[string]any
 
 // good is a fake where repo r is fully conforming.
 func good() *fake {
-	return &fake{routes: map[string]any{
+	f := &fake{routes: map[string]any{
 		"/repos/O/r": obj{"has_issues": true, "visibility": "public"},
-		"/repos/O/r/actions/permissions/workflow":                            obj{"default_workflow_permissions": "read"},
-		"/repos/O/r/branches/main/protection":                                obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
-		"/repos/O/r/commits/main/check-runs?per_page=100":                    obj{"check_runs": []any{obj{"name": "required (ci)"}, obj{"name": "build"}}},
-		"/repos/O/r/actions/secrets":                                         []any{obj{"name": "A"}},
-		"/orgs/O/actions/secrets":                                            []any{obj{"name": "B"}},
-		"/repos/O/r/commits/main/status?per_page=100":                        obj{"statuses": []any{}},
-		"/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=10": []any{},
+		"/repos/O/r/actions/permissions/workflow":                           obj{"default_workflow_permissions": "read"},
+		"/repos/O/r/branches/main/protection":                               obj{"required_status_checks": obj{"contexts": []any{"required (ci)"}}},
+		"/repos/O/r/actions/secrets":                                        []any{obj{"name": "A"}},
+		"/orgs/O/actions/secrets":                                           []any{obj{"name": "B"}},
+		"/repos/O/r/commits/main/status?per_page=100":                       obj{"statuses": []any{}},
+		"/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5": []any{},
 	}}
+	files(f, map[string]string{".github/workflows/ci.yml": "on: pull_request\njobs:\n  required:\n    name: required (ci)\n" + job})
+	return f
 }
 
 func collect(t *testing.T, f *fake, repos ...string) []Finding {
@@ -144,7 +146,6 @@ func TestWorkflowSettingDiffers(t *testing.T) {
 func TestRequiredCheckNotReal(t *testing.T) {
 	f := good()
 	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{"build"}}}
-	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "required (ci)"}}}
 	wantOne(t, collect(t, f, "r"), "required-checks-real", "build")
 }
 
@@ -159,6 +160,11 @@ func TestNoRequiredChecksIsFine(t *testing.T) {
 	f.routes["/repos/O/r/branches/main/protection"] = obj{}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/contents/") {
+			t.Fatalf("read %s though main requires nothing", c)
+		}
 	}
 }
 
@@ -352,10 +358,9 @@ func TestContextInBothProtectionFormsIsOneFinding(t *testing.T) {
 	wantOne(t, collect(t, f, "r"), "required-checks-real", "nope")
 }
 
-// requires makes main require ctx alone, with no check run on main's head.
+// requires makes main require ctx alone.
 func requires(f *fake, ctx string) {
 	f.routes["/repos/O/r/branches/main/protection"] = obj{"required_status_checks": obj{"contexts": []any{ctx}}}
-	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{}}
 }
 
 // files serves each file through the contents API on main, and lists the workflows among them.
@@ -399,7 +404,11 @@ func TestPathFilteredPushJobAlsoOnPRIsReal(t *testing.T) {
 }
 
 func TestPushOnlyJobIsNotReal(t *testing.T) {
-	wantNotReal(t, "codex-build", map[string]string{".github/workflows/builds.yml": "on:\n  push:\n    paths: [patches/**]\njobs:\n  codex-build:\n" + job})
+	f := good()
+	requires(f, "codex-build")
+	files(f, map[string]string{".github/workflows/builds.yml": "on:\n  push:\n    paths: [patches/**]\njobs:\n  codex-build:\n" + job})
+	f.routes["/repos/O/r/commits/main/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "codex-build"}}}
+	wantOne(t, collect(t, f, "r"), "required-checks-real", `"codex-build"`)
 }
 
 func TestPRListTriggerIsReal(t *testing.T) {
@@ -453,7 +462,8 @@ func TestCallerCalleeIsReal(t *testing.T) {
 	wantReal(t, "self-test / guest (10.9)", wf)
 	wantReal(t, "release gate / gate", wf)
 	wantNotReal(t, "guest (10.9)", wf)
-	wantNotReal(t, "self-test", wf)
+	wantReal(t, "self-test", wf)
+	wantReal(t, "release gate", wf)
 }
 
 func TestCalleeOnPRIsAlsoBare(t *testing.T) {
@@ -484,12 +494,12 @@ func TestUnparsedWorkflowIsSkipped(t *testing.T) {
 	})
 }
 
-func TestCheckRunOnHeadNeedsNoWorkflows(t *testing.T) {
+func TestWorkflowsExplainingAllReadNoHeads(t *testing.T) {
 	f := good()
 	collect(t, f, "r")
 	for _, c := range f.calls {
-		if strings.Contains(c, "/contents/") || strings.Contains(c, "/status") || strings.Contains(c, "/pulls") {
-			t.Fatalf("read %s though a check run named every required context", c)
+		if strings.Contains(c, "/check-runs") || strings.Contains(c, "/status") || strings.Contains(c, "/pulls") {
+			t.Fatalf("read %s though main's workflows produce every required context", c)
 		}
 	}
 }
@@ -506,8 +516,9 @@ func TestStatusOnMainHeadIsReal(t *testing.T) {
 func TestStatusOnRecentPRHeadIsReal(t *testing.T) {
 	f := good()
 	requires(f, "ingredients-settled")
-	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=10"] = []any{obj{"head": obj{"sha": "aaa"}}, obj{"head": obj{"sha": "bbb"}}}
+	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5"] = []any{obj{"head": obj{"sha": "aaa"}}, obj{"head": obj{"sha": "bbb"}}}
 	f.routes["/repos/O/r/commits/aaa/status?per_page=100"] = obj{"statuses": []any{obj{"context": "other"}}}
+	f.routes["/repos/O/r/commits/aaa/check-runs?per_page=100"] = obj{"check_runs": []any{}}
 	f.routes["/repos/O/r/commits/bbb/status?per_page=100"] = obj{"statuses": []any{obj{"context": "ingredients-settled"}}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
@@ -517,9 +528,10 @@ func TestStatusOnRecentPRHeadIsReal(t *testing.T) {
 func TestStatusElsewhereIsNotReal(t *testing.T) {
 	f := good()
 	requires(f, "ingredients-settled")
-	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=10"] = []any{obj{"head": obj{"sha": "aaa"}}}
+	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5"] = []any{obj{"head": obj{"sha": "aaa"}}}
 	f.routes["/repos/O/r/commits/aaa/status?per_page=100"] = obj{"statuses": []any{obj{"context": "other"}}}
-	wantOne(t, collect(t, f, "r"), "required-checks-real", `"ingredients-settled"`, "nothing produces it")
+	f.routes["/repos/O/r/commits/aaa/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "other"}}}
+	wantOne(t, collect(t, f, "r"), "required-checks-real", `"ingredients-settled"`, "nothing produces it", "remove it from protection")
 }
 
 func TestUnreadableWorkflowsCannotVerify(t *testing.T) {
@@ -589,7 +601,7 @@ func TestComputedMatrixNamesNothing(t *testing.T) {
 func TestStatusesStopAtTheFirstPRThatSettlesIt(t *testing.T) {
 	f := good()
 	requires(f, "ingredients-settled")
-	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=10"] = []any{obj{"head": obj{"sha": "aaa"}}, obj{"head": obj{"sha": "bbb"}}}
+	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5"] = []any{obj{"head": obj{"sha": "aaa"}}, obj{"head": obj{"sha": "bbb"}}}
 	f.routes["/repos/O/r/commits/aaa/status?per_page=100"] = obj{"statuses": []any{obj{"context": "ingredients-settled"}}}
 	if fs := collect(t, f, "r"); len(fs) != 0 {
 		t.Fatal(fs)
@@ -618,6 +630,57 @@ func TestUndecodableWorkflowAborts(t *testing.T) {
 	}
 }
 
-func TestRemoteCallerIsNoBareContext(t *testing.T) {
-	wantNotReal(t, "settled", map[string]string{".github/workflows/ingredients-settled.yml": "on:\n  pull_request:\njobs:\n  settled:\n    uses: Mavergreen/shipyard/.github/workflows/ingredients-settled.yml@v1\n"})
+func TestRemoteCallerIsOnlyItsSkippedName(t *testing.T) {
+	wf := map[string]string{".github/workflows/conventions.yml": "on:\n  pull_request:\njobs:\n  conventions:\n    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1\n"}
+	wantReal(t, "conventions", wf)
+	wantNotReal(t, "conventions / conventions", wf)
+}
+
+func TestCheckRunOnRecentPRHeadIsReal(t *testing.T) {
+	f := good()
+	requires(f, "conventions / conventions")
+	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5"] = []any{obj{"head": obj{"sha": "aaa"}}}
+	f.routes["/repos/O/r/commits/aaa/status?per_page=100"] = obj{"statuses": []any{}}
+	f.routes["/repos/O/r/commits/aaa/check-runs?per_page=100"] = obj{"check_runs": []any{obj{"name": "conventions / conventions"}}}
+	if fs := collect(t, f, "r"); len(fs) != 0 {
+		t.Fatal(fs)
+	}
+}
+
+func TestUnreadablePRCheckRunsCannotVerify(t *testing.T) {
+	f := good()
+	requires(f, "x")
+	f.routes["/repos/O/r/pulls?state=all&sort=updated&direction=desc&per_page=5"] = []any{obj{"head": obj{"sha": "aaa"}}}
+	f.routes["/repos/O/r/commits/aaa/status?per_page=100"] = obj{"statuses": []any{}}
+	wantOne(t, collect(t, f, "r"), "cannot-verify", "/repos/O/r/commits/aaa/check-runs")
+}
+
+func TestMavericksVMGuestLegs(t *testing.T) {
+	wf := map[string]string{}
+	for _, n := range []string{"release.yml", "self-test.yml"} {
+		b, err := os.ReadFile("testdata/mavericks-vm/" + n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wf[".github/workflows/"+n] = string(b)
+	}
+	for _, c := range []string{
+		"guest (rsync, none, Penryn, avx avx2 fma)",
+		"guest (scp, Nehalem, Nehalem, avx avx2 fma)",
+		"guest (tar, avx, Sandy Bridge, avx)",
+		"guest (rsync, avx2, Ivy Bridge, avx avx2 fma bmi1 bmi2)",
+		"guest (rsync, Penryn, repo, avx avx2 fma)",
+		"self-test / guest (tar, avx, Sandy Bridge, avx)",
+		"self-test",
+	} {
+		wantReal(t, c, wf)
+	}
+	wantNotReal(t, "guest (rsync, none, Penryn, , avx avx2 fma)", wf)
+}
+
+func TestEmptyMatrixValuesAreLeftOut(t *testing.T) {
+	wf := map[string]string{".github/workflows/ci.yml": "on: pull_request\njobs:\n  t:\n    strategy:\n      matrix:\n        include:\n          - { a: x, b: '', c: y }\n          - { a: '', b: '' }\n" + job}
+	wantReal(t, "t (x, y)", wf)
+	wantNotReal(t, "t (x, , y)", wf)
+	wantReal(t, "t", wf)
 }

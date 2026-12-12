@@ -97,26 +97,6 @@ How long a change takes to flow along it is not shown yet.
 Judges the family repo checked out at
 .Ar dir
 (default the current directory) against the conventions, offline: no network, no GitHub API.
-A required check is produced by a job a workflow on
-.Ql main
-runs on
-.Ql pull_request ,
-named as GitHub names it (its
-.Li name ,
-else its key; each matrix leg as
-.Ql name (v1, v2) ;
-a job of a local reusable workflow as
-.Ql caller / callee ) ,
-by a check run on
-.Ql main Ns 's
-head, or by a commit status on
-.Ql main Ns 's
-head or one of the ten most recently updated pull requests' heads.
-A repo whose
-.Pa INGREDIENTS.md
-declares
-.Ql - unprotected-main:repo: reason
-under Conformance deviations is not reported unprotected.
 Each finding prints as
 .Ql path:line: rule: message .
 .Fl -rule
@@ -352,6 +332,27 @@ that requires a check nothing produces, an unprotected
 and
 .Ql SPARKLE_PRIVATE_KEY
 set on both a repo and the organization.
+A required check is real when a pull request can get it: a job a workflow on
+.Ql main
+runs on
+.Ql pull_request
+is named that, as GitHub names it (its
+.Li name ,
+else its key; each matrix leg as
+.Ql name (v1, v2) ;
+a job of a local reusable workflow as
+.Ql caller / callee ,
+a skipped call as
+.Ql caller ) ,
+or a check run or commit status of that name is on one of the five most recently updated pull requests' heads, or a commit status on
+.Ql main Ns 's
+head.
+A repo that requires any check costs one request from the hourly quota every agent shares for its workflow listing and one per workflow file; a check nothing produces adds up to 12 more for statuses and check runs, about 20 to 25 in all.
+A repo whose
+.Pa INGREDIENTS.md
+declares
+.Ql - unprotected-main:repo: reason
+under Conformance deviations is not reported unprotected.
 An endpoint the token cannot read is a
 .Ql cannot-verify
 finding, which needs a token with admin on the repo, or for the organization's secrets admin on the organization

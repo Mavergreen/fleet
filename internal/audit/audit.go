@@ -180,7 +180,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		}
 		if ok {
 			for _, name := range missing {
-				fs = append(fs, Finding{repo, "required-checks-real", fmt.Sprintf("main requires %q, but nothing produces it: no job a workflow on main runs on pull_request, and no check run or commit status on main's head or a recent pull request's head, is named that; protection can never be satisfied", name)})
+				fs = append(fs, Finding{repo, "required-checks-real", fmt.Sprintf("main requires %q, but nothing produces it on a pull request, so protection can never be satisfied; make a job that runs on pull_request produce it, or remove it from protection", name)})
 			}
 		}
 	case notFound(err):
@@ -216,10 +216,7 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 
 type getter func(path string, out any) (bool, error)
 
-// unproduced is the contexts in required that nothing produces, read lazily, cheapest first: check
-// runs on main's head, jobs main's workflows run on pull_request, then commit statuses on main's head
-// and on the heads of the ten most recently updated pull requests. ok is false when an endpoint it
-// needed could not be verified.
+// unproduced is the required contexts no pull request can get, reading only until all are explained.
 func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required []string, get getter, cannot cannotFn) (missing []string, ok bool, err error) {
 	missing = required
 	drop := func(real map[string]bool) {
@@ -231,19 +228,6 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 		}
 		missing = left
 	}
-	var runs struct {
-		CheckRuns []struct {
-			Name string `json:"name"`
-		} `json:"check_runs"`
-	}
-	if ok, err := get(base+"/commits/main/check-runs?per_page=100", &runs); !ok || err != nil {
-		return nil, false, err
-	}
-	real := map[string]bool{}
-	for _, r := range runs.CheckRuns {
-		real[r.Name] = true
-	}
-	drop(real)
 	if len(missing) > 0 {
 		r, ok, err := workflows(ctx, c, repo, base, cannot)
 		if !ok || err != nil {
@@ -278,7 +262,7 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 				SHA string `json:"sha"`
 			} `json:"head"`
 		}
-		if ok, err := get(base+"/pulls?state=all&sort=updated&direction=desc&per_page=10", &pulls); !ok || err != nil {
+		if ok, err := get(base+"/pulls?state=all&sort=updated&direction=desc&per_page=5", &pulls); !ok || err != nil {
 			return nil, false, err
 		}
 		for _, p := range pulls {
@@ -288,6 +272,22 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 			if ok, err := statuses(p.Head.SHA); !ok || err != nil {
 				return nil, false, err
 			}
+			if len(missing) == 0 {
+				break
+			}
+			var runs struct {
+				CheckRuns []struct {
+					Name string `json:"name"`
+				} `json:"check_runs"`
+			}
+			if ok, err := get(base+"/commits/"+p.Head.SHA+"/check-runs?per_page=100", &runs); !ok || err != nil {
+				return nil, false, err
+			}
+			real := map[string]bool{}
+			for _, r := range runs.CheckRuns {
+				real[r.Name] = true
+			}
+			drop(real)
 		}
 	}
 	return missing, true, nil
@@ -295,7 +295,7 @@ func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required
 
 type cannotFn func(path string, err error) (bool, error)
 
-// workflows is main's workflows, read through the contents API; a repo without .github/workflows has none.
+// workflows reads main's workflows through the contents API.
 func workflows(ctx context.Context, c ghapi.Client, repo, base string, cannot cannotFn) (*check.Repo, bool, error) {
 	var list []struct {
 		Path string `json:"path"`
@@ -318,7 +318,6 @@ func workflows(ctx context.Context, c ghapi.Client, repo, base string, cannot ca
 	return check.FromFiles(repo, files), true, nil
 }
 
-// readFile reads the file at path on main into files; a missing file is left out.
 func readFile(ctx context.Context, c ghapi.Client, base, path string, files map[string][]byte, cannot cannotFn) (bool, error) {
 	var f struct {
 		Content string `json:"content"`

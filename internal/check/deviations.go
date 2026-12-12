@@ -163,8 +163,7 @@ next:
 	return out
 }
 
-// shellAlsoConsults is every consulted key a shipyard script or the audit also reads to excuse
-// something, so a declaration may be used where deviation-unused cannot see.
+// shellAlsoConsults is every consulted key read where deviation-unused cannot see (a script, the audit).
 var shellAlsoConsults = map[string]bool{"unprotected-main": true}
 
 // consultedKeys is every deviation check a Go rule consults through deviated or excused;

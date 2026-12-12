@@ -8,8 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ProducibleContexts is every check-run name a workflow can give a pull request: each job's display
-// name, matrix legs expanded, and "<caller> / <callee>" for each job a local reusable workflow runs.
+// ProducibleContexts is every check-run name GitHub gives a job a workflow on main runs on pull_request.
 func (r *Repo) ProducibleContexts() map[string]bool {
 	out := map[string]bool{}
 	for _, w := range r.Workflows {
@@ -24,13 +23,10 @@ func (r *Repo) jobContexts(w Workflow, prefix string, calling map[string]bool, o
 	ks, vals := pairs(get(w.Root, "jobs"))
 	for i, j := range vals {
 		callee := r.localCall(j)
-		// A caller's runs are named after its callee's jobs, unknown for a remote or unread callee.
-		if callee == nil && get(j, "uses") != nil || callee != nil && calling[callee.Path] {
-			continue
-		}
 		for _, n := range displayNames(ks[i].Value, j) {
-			if callee == nil {
-				out[prefix+n] = true
+			// A skipped caller's run is named after the caller alone.
+			out[prefix+n] = true
+			if callee == nil || calling[callee.Path] {
 				continue
 			}
 			calling[callee.Path] = true
@@ -44,8 +40,7 @@ type kv struct{ k, v string }
 
 var matrixRef = regexp.MustCompile(`\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}`)
 
-// displayNames is a job's name, or else its key, once per matrix leg: a name that reads the matrix
-// is expanded, any other gets the leg's values appended, as GitHub names the check runs.
+// displayNames is a job's name, or else its key, once per matrix leg.
 func displayNames(key string, job *yaml.Node) []string {
 	name := text(get(job, "name"))
 	if name == "" {
@@ -73,17 +68,22 @@ func displayNames(key string, job *yaml.Node) []string {
 			}))
 			continue
 		}
-		vs := make([]string, len(leg))
-		for i, p := range leg {
-			vs[i] = p.v
+		var vs []string
+		for _, p := range leg {
+			if p.v != "" {
+				vs = append(vs, p.v)
+			}
+		}
+		if len(vs) == 0 {
+			out = append(out, name)
+			continue
 		}
 		out = append(out, name+" ("+strings.Join(vs, ", ")+")")
 	}
 	return out
 }
 
-// matrixLegs expands a strategy.matrix as GitHub does: the product of its lists, less each exclude,
-// each include merged into the legs it matches or else added; ok is false for a matrix an expression computes.
+// matrixLegs expands a matrix as GitHub does; ok is false when an expression computes it.
 func matrixLegs(m *yaml.Node) ([][]kv, bool) {
 	ks, vals := pairs(m)
 	var base []string
@@ -192,12 +192,11 @@ func matrixLegs(m *yaml.Node) ([][]kv, bool) {
 	return kept, true
 }
 
-// MainUnprotected is the audit's finding for a main with no branch protection, unless INGREDIENTS.md
-// declares unprotected-main for the repo.
+// MainUnprotected is the audit's finding for an unprotected main, unless unprotected-main excuses it.
 func MainUnprotected(r *Repo) []Finding {
 	if r.deviated("unprotected-main", r.Name) {
 		return nil
 	}
-	return []Finding{{Rule: "required-checks-real", Msg: "main is not protected; protect it, " +
+	return []Finding{{Rule: "required-checks-real", Msg: "main is not protected, so a change can merge with no check passing; protect it, " +
 		"or declare '- unprotected-main:" + r.Name + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"}}
 }

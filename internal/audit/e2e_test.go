@@ -27,8 +27,8 @@ func TestCollectRequestsAbsolutePathsThroughRealClient(t *testing.T) {
 			w.Write([]byte(`{"default_workflow_permissions":"read"}`))
 		case "/repos/O/r/branches/main/protection":
 			w.Write([]byte(`{"required_status_checks":{"contexts":["build"]}}`))
-		case "/repos/O/r/commits/main/check-runs":
-			w.Write([]byte(`{"check_runs":[{"name":"build"}]}`))
+		case "/repos/O/r/commits/main/status":
+			w.Write([]byte(`{"statuses":[{"context":"build"}]}`))
 		case "/repos/O/r/actions/secrets", "/orgs/O/actions/secrets":
 			w.Write([]byte(`{"secrets":[]}`))
 		default:
@@ -49,7 +49,8 @@ func TestCollectRequestsAbsolutePathsThroughRealClient(t *testing.T) {
 		"/repos/O/r",
 		"/repos/O/r/actions/permissions/workflow",
 		"/repos/O/r/branches/main/protection",
-		"/repos/O/r/commits/main/check-runs?per_page=100",
+		"/repos/O/r/contents/.github/workflows?ref=main",
+		"/repos/O/r/commits/main/status?per_page=100",
 		"/repos/O/r/actions/secrets?per_page=100",
 	}
 	if !reflect.DeepEqual(got, wantReqs) {
@@ -70,8 +71,8 @@ func TestOrgSecrets403ThroughRealClientIsOneFinding(t *testing.T) {
 			w.Write([]byte(`{"default_workflow_permissions":"read"}`))
 		case "/repos/O/r/branches/main/protection", "/repos/O/s/branches/main/protection":
 			w.Write([]byte(`{"required_status_checks":{"contexts":["build"]}}`))
-		case "/repos/O/r/commits/main/check-runs", "/repos/O/s/commits/main/check-runs":
-			w.Write([]byte(`{"check_runs":[{"name":"build"}]}`))
+		case "/repos/O/r/commits/main/status", "/repos/O/s/commits/main/status":
+			w.Write([]byte(`{"statuses":[{"context":"build"}]}`))
 		default:
 			http.NotFound(w, r)
 		}
