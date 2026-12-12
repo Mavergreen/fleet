@@ -107,6 +107,7 @@ func Rules() []Rule {
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
 		{"hook-no-exit", hookNoExit},
 		{"hook-root-guard", hookRootGuard},
+		{"no-handwritten-requires", noHandwrittenRequires},
 	}
 }
 

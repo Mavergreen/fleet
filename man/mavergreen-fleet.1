@@ -238,6 +238,15 @@ only after
 or inside an
 .Ql if
 on that test, so an install to another volume does not touch the running system.
+.It Ql no-handwritten-requires
+A
+.Fl -preinstall-hook
+names no other product's
+.Pa usr/local/mavergreen/<short>/mavergreen.plist ;
+.Ql --requires <short>[>=<version>]
+to
+.Pa stage_product.sh
+says what it needs, since hand-written checks drifted.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

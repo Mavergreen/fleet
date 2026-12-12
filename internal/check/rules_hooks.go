@@ -26,25 +26,13 @@ func (r *Repo) hooks() []hook {
 			out = append(out, h)
 		}
 	}
-	scan := func(dir string, lines []string) {
-		for _, l := range lines {
-			for _, m := range hookFlag.FindAllStringSubmatch(l, -1) {
-				if p := r.resolveHook(dir, strings.Trim(m[4], `"'`)); p != "" {
-					add(hook{p, m[2] + "install"})
-				}
+	r.stagingLines(func(dir, l string) {
+		for _, m := range hookFlag.FindAllStringSubmatch(l, -1) {
+			if p := r.resolveHook(dir, strings.Trim(m[4], `"'`)); p != "" {
+				add(hook{p, m[2] + "install"})
 			}
 		}
-	}
-	for _, w := range r.Workflows {
-		var live []string
-		for _, l := range strings.Split(string(w.Raw), "\n") {
-			live = append(live, trailingRemark.ReplaceAllString(l, ""))
-		}
-		scan("", live)
-	}
-	for _, f := range outsideTests(r.sources("*.sh"), false) {
-		scan(path.Dir(f), r.liveLines(f, true))
-	}
+	})
 	for _, f := range outsideTests(r.Own(), false) {
 		if f == "libexec/mavergreen/pre-uninstall" || strings.HasSuffix(f, "/libexec/mavergreen/pre-uninstall") {
 			add(hook{f, "pre-uninstall"})
@@ -52,6 +40,21 @@ func (r *Repo) hooks() []hook {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path+" "+out[i].kind < out[j].path+" "+out[j].kind })
 	return out
+}
+
+// stagingLines calls each with every live line of the workflows and of the shell scripts outside
+// tests/, and the directory a relative path in it may be relative to.
+func (r *Repo) stagingLines(each func(dir, line string)) {
+	for _, w := range r.Workflows {
+		for _, l := range strings.Split(string(w.Raw), "\n") {
+			each("", trailingRemark.ReplaceAllString(l, ""))
+		}
+	}
+	for _, f := range outsideTests(r.sources("*.sh"), false) {
+		for _, l := range r.liveLines(f, true) {
+			each(path.Dir(f), l)
+		}
+	}
 }
 
 func (r *Repo) resolveHook(dir, v string) string {
@@ -185,6 +188,36 @@ func hookRootGuard(r *Repo) []Finding {
 			if !inside {
 				last = w.line
 				out = append(out, Finding{Rule: "hook-root-guard", Path: h.path, Line: w.line, Msg: msg})
+			}
+		}
+	}
+	return out
+}
+
+var (
+	productFlagValue = regexp.MustCompile(`(^|[[:space:]])--product(=|[[:space:]]+)["']?([A-Za-z0-9._+-]+)`)
+	productManifest  = regexp.MustCompile(`usr/local/mavergreen/([A-Za-z0-9._+-]+)/mavergreen\.plist`)
+)
+
+// noHandwrittenRequires: a preinstall hook reads no other product's manifest; --requires says what it needs.
+func noHandwrittenRequires(r *Repo) []Finding {
+	own := map[string]bool{}
+	r.stagingLines(func(_, l string) {
+		for _, m := range productFlagValue.FindAllStringSubmatch(l, -1) {
+			own[m[3]] = true
+		}
+	})
+	var out []Finding
+	for _, h := range r.hooks() {
+		if h.kind != "preinstall" {
+			continue
+		}
+		for i, l := range r.liveLines(h.path, true) {
+			for _, m := range productManifest.FindAllStringSubmatch(l, -1) {
+				if !own[m[1]] {
+					out = append(out, Finding{Rule: "no-handwritten-requires", Path: h.path, Line: i + 1,
+						Msg: "a preinstall hook checks for another product by hand; pass --requires " + m[1] + "[>=<version>] to stage_product.sh instead"})
+				}
 			}
 		}
 	}

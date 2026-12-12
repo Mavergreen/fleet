@@ -136,3 +136,26 @@ func TestRuleHookRootGuard(t *testing.T) {
 	r := pkgRepo(t, ciOK, versioned, "build/pkg.sh", stageScript("postinstall", `"$h"`), "packaging/hook.sh", "#!/bin/sh\nlaunchctl load x\n")
 	wantNone(t, "a hook named through a variable", hookRootGuard(r))
 }
+
+func TestRuleNoHandwrittenRequires(t *testing.T) {
+	const check = "#!/bin/sh\nif [ ! -f \"$ROOT/usr/local/mavergreen/foo/mavergreen.plist\" ]; then\n  echo need foo >&2\n  false\nfi\n"
+	fs := noHandwrittenRequires(hookRepo(t, "preinstall", check))
+	wantFinding(t, "a hand-written check", fs, "no-handwritten-requires", "a preinstall hook checks for another product by hand; pass --requires foo[>=<version>] to stage_product.sh instead")
+	if len(fs) != 1 || fs[0].Path != "packaging/hook.sh" || fs[0].Line != 2 {
+		t.Errorf("a hand-written check: want one finding at packaging/hook.sh:2, got %v", fs)
+	}
+	wantFinding(t, "a version read", noHandwrittenRequires(hookRepo(t, "preinstall", "#!/bin/sh\nv=$(defaults read /usr/local/mavergreen/bar-2/mavergreen.plist version)\n")),
+		"no-handwritten-requires", "--requires bar-2[>=<version>]")
+	for what, body := range map[string]string{
+		"a comment":        "#!/bin/sh\n# usr/local/mavergreen/foo/mavergreen.plist\ntrue\n",
+		"a variable name":  "#!/bin/sh\n[ -f \"$ROOT/usr/local/mavergreen/$p/mavergreen.plist\" ]\n",
+		"its own manifest": "#!/bin/sh\n[ -f \"$ROOT/usr/local/mavergreen/w/mavergreen.plist\" ]\n",
+		"another file":     "#!/bin/sh\n[ -f \"$ROOT/usr/local/mavergreen/foo/bin/foo\" ]\n",
+	} {
+		wantNone(t, what, noHandwrittenRequires(hookRepo(t, "preinstall", body)))
+	}
+	wantNone(t, "a postinstall hook", noHandwrittenRequires(hookRepo(t, "postinstall", check)))
+	wantNone(t, "a pre-uninstall", noHandwrittenRequires(pkgRepo(t, ciOK, versioned, "tree/libexec/mavergreen/pre-uninstall", check)))
+	r := pkgRepo(t, ciOK, versioned, "build/pkg.sh", stageScript("preinstall", `"$h"`), "packaging/hook.sh", check)
+	wantNone(t, "a hook named through a variable", noHandwrittenRequires(r))
+}
