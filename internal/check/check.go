@@ -80,6 +80,7 @@ func Rules() []Rule {
 		{"automerge-exception-described", automergeExceptionDescribed},
 		{"renovate-suffix-versioning", renovateSuffixVersioning},
 		{"renovate-config-path", renovateConfigPath},
+		{"renovate-extract-literal", renovateExtractLiteral},
 		{"tests-run", testsRun},
 		{"comments-cite", commentsCite},
 		{"host-tools", hostTools},
