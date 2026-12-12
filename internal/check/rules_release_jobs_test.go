@@ -62,6 +62,12 @@ func TestCheckoutFullHistory(t *testing.T) {
 	wantNone(t, "no tag reader", checkoutFullHistory(wf("      - uses: actions/checkout@v6\n", "      - run: sh build/build.sh\n")))
 	wantNone(t, "another script's name", checkoutFullHistory(wf("      - uses: actions/checkout@v6\n", "      - run: sh build/my-version.sh\n")))
 	wantNone(t, "not a checkout", checkoutFullHistory(wf("      - uses: actions/cache@v5\n", decide)))
+	other := "      - uses: actions/checkout@v6\n        with:\n          repository: Mavergreen/shipyard\n          path: .shipyard\n"
+	wantNone(t, "another repository", checkoutFullHistory(wf(other, decide)))
+	wantFinding(t, "this repository", checkoutFullHistory(wf("      - uses: actions/checkout@v6\n        with: { repository: \"${{ github.repository }}\" }\n", decide)), "checkout-full-history", "shallow")
+	named := wf("      - uses: actions/checkout@v6\n        with: { repository: Mavergreen/widget }\n", decide)
+	named.Name = "widget"
+	wantFinding(t, "this repository by name", checkoutFullHistory(named), "checkout-full-history", "shallow")
 	caller := repo(t, map[string]string{".github/workflows/reconcile.yml": "on: push\njobs:\n  reconcile:\n    uses: Mavergreen/shipyard/.github/workflows/reconcile.yml@v1\n    with: { upstream-file: components/x/version }\n"})
 	wantNone(t, "caller job", checkoutFullHistory(caller))
 }

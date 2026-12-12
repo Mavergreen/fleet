@@ -134,7 +134,12 @@ or
 sets
 .Ql fetch-depth: 0
 on each
-.Ql actions/checkout ,
+.Ql actions/checkout
+of the repo itself
+.Po one whose
+.Ql repository\&:
+names another repo is skipped
+.Pc ,
 since those scripts read the tags.
 .It Ql required-gate-present
 A workflow triggered by

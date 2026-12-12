@@ -124,6 +124,12 @@ func linuxGateRunsNotes(r *Repo) []Finding {
 	return out
 }
 
+// otherRepo reports whether a checkout's repository: names a repository other than this one.
+func (r *Repo) otherRepo(repo string) bool {
+	repo = strings.Join(strings.Fields(repo), "")
+	return repo != "" && repo != "${{github.repository}}" && (r.Name == "" || !strings.HasSuffix(repo, "/"+r.Name))
+}
+
 var tagReaders = []string{"version.sh", "release-version.sh", "release-decision.sh", "release-notes.sh"}
 
 // checkoutFullHistory: a job whose scripts read the tags checks out every commit and tag.
@@ -142,8 +148,8 @@ func checkoutFullHistory(r *Repo) []Finding {
 				continue
 			}
 			for _, s := range stepsOf(get(j, "steps")) {
-				u := get(s, "uses")
-				if !strings.HasPrefix(text(u), "actions/checkout@") || text(get(get(s, "with"), "fetch-depth")) == "0" {
+				u, with := get(s, "uses"), get(s, "with")
+				if !strings.HasPrefix(text(u), "actions/checkout@") || text(get(with, "fetch-depth")) == "0" || r.otherRepo(text(get(with, "repository"))) {
 					continue
 				}
 				key := path.Base(w.Path) + ":" + ks[i].Value
