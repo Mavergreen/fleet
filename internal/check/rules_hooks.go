@@ -152,7 +152,7 @@ var (
 	rootIf        = regexp.MustCompile(rootGuard)
 	uninstallRoot = `\[[[:space:]]+"\$\{MAVERGREEN_ROOT:-/\}"[[:space:]]+=[[:space:]]+/[[:space:]]+\]`
 	uninstallIf   = regexp.MustCompile(uninstallRoot)
-	uninstallExit = regexp.MustCompile(`^[[:space:]]*` + uninstallRoot + `[[:space:]]*\|\|[[:space:]]*exit`)
+	uninstallExit = regexp.MustCompile(`^[[:space:]]*` + uninstallRoot + `[[:space:]]*\|\|[[:space:]]*exit[[:space:]]+0([^0-9]|$)`)
 )
 
 // hookRootGuard: a hook runs launchctl, kextload or open only inside if [ -z "$ROOT" ]; a

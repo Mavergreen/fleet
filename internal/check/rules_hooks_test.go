@@ -118,7 +118,9 @@ func TestRuleHookRootGuard(t *testing.T) {
 	const unmsg = "a pre-uninstall hook touches the running system outside the root guard, so an uninstall from another root unloads its jobs here; start that work after [ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0"
 	for _, body := range []string{"launchctl unload x\n", "launchctl unload x\n[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\n",
 		"if [ -z \"$ROOT\" ]; then launchctl unload x; fi\n", "cat <<EOF\n[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 0\nEOF\nlaunchctl unload x\n",
-		"if [ \"${MAVERGREEN_ROOT:-/}\" != / ]; then launchctl unload x; fi\n"} {
+		"if [ \"${MAVERGREEN_ROOT:-/}\" != / ]; then launchctl unload x; fi\n",
+		"[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 1\nlaunchctl unload x\n", "[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit\nlaunchctl unload x\n",
+		"[ \"${MAVERGREEN_ROOT:-/}\" = / ] || exit 01\nlaunchctl unload x\n"} {
 		fs := unin(body)
 		wantFinding(t, "pre-uninstall: "+body, fs, "hook-root-guard", unmsg)
 		if len(fs) != 1 || fs[0].Path != "tree/libexec/mavergreen/pre-uninstall" {
