@@ -142,7 +142,7 @@ func hookNoExit(r *Repo) []Finding {
 		}
 		sort.Ints(at)
 		for _, l := range at {
-			out = append(out, Finding{Rule: "hook-no-exit", Path: h.path, Line: l, Msg: msg})
+			out = append(out, r.grandfather(Finding{Rule: "hook-no-exit", Path: h.path, Line: l, Msg: msg}, "hook-no-exit", h.path))
 		}
 	}
 	return out
@@ -200,7 +200,7 @@ func hookRootGuard(r *Repo) []Finding {
 			}
 			if !inside {
 				last = w.line
-				out = append(out, Finding{Rule: "hook-root-guard", Path: h.path, Line: w.line, Msg: msg})
+				out = append(out, r.grandfather(Finding{Rule: "hook-root-guard", Path: h.path, Line: w.line, Msg: msg}, "hook-root-guard", h.path))
 			}
 		}
 	}
@@ -228,8 +228,8 @@ func noHandwrittenRequires(r *Repo) []Finding {
 		for i, l := range r.liveLines(h.path, true) {
 			for _, m := range productManifest.FindAllStringSubmatch(l, -1) {
 				if !own[m[1]] {
-					out = append(out, Finding{Rule: "no-handwritten-requires", Path: h.path, Line: i + 1,
-						Msg: "a preinstall hook checks for another product by hand; pass --requires " + m[1] + "[>=<version>] to stage_product.sh instead"})
+					out = append(out, r.grandfather(Finding{Rule: "no-handwritten-requires", Path: h.path, Line: i + 1,
+						Msg: "a preinstall hook checks for another product by hand; pass --requires " + m[1] + "[>=<version>] to stage_product.sh instead"}, "no-handwritten-requires", h.path))
 				}
 			}
 		}

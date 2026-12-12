@@ -115,8 +115,9 @@ func linuxGateRunsNotes(r *Repo) []Finding {
 				}
 			}
 			if !ok {
-				out = append(out, Finding{Rule: "linux-gate-runs-notes", Path: w.Path, Line: ks[i].Line,
-					Msg: "macOS job " + ks[i].Value + " starts before any Linux job it needs has generated the release notes, so a sentence the notes refuse fails on a scarce macOS runner; run release-notes.sh in a Linux job it needs"})
+				key := path.Base(w.Path) + ":" + ks[i].Value
+				out = append(out, r.grandfather(Finding{Rule: "linux-gate-runs-notes", Path: w.Path, Line: ks[i].Line,
+					Msg: "macOS job " + key + " starts before any Linux job it needs has generated the release notes, so a sentence the notes refuse fails on a scarce macOS runner; run release-notes.sh in a Linux job it needs"}, "linux-gate-runs-notes", key))
 			}
 		}
 	}
@@ -145,8 +146,9 @@ func checkoutFullHistory(r *Repo) []Finding {
 				if !strings.HasPrefix(text(u), "actions/checkout@") || text(get(get(s, "with"), "fetch-depth")) == "0" {
 					continue
 				}
-				out = append(out, Finding{Rule: "checkout-full-history", Path: w.Path, Line: u.Line,
-					Msg: "job " + ks[i].Value + " runs " + reader + ", which reads the tags, but this actions/checkout is shallow, so the script sees none of them; set fetch-depth: 0 on it"})
+				key := path.Base(w.Path) + ":" + ks[i].Value
+				out = append(out, r.grandfather(Finding{Rule: "checkout-full-history", Path: w.Path, Line: u.Line,
+					Msg: "job " + key + " runs " + reader + ", which reads the tags, but this actions/checkout is shallow, so the script sees none of them; set fetch-depth: 0 on it"}, "checkout-full-history", key))
 			}
 		}
 	}
@@ -320,7 +322,7 @@ func upstreamFileBothPlaces(r *Repo) []Finding {
 		if s.where == reconcileSite {
 			msg = upstreamFile + " is set where " + set + " but this reconcile.yml caller passes no upstream-file:, so the nightly digest and the version read different files; pass it upstream-file: with the same path"
 		}
-		out = append(out, Finding{Rule: "upstream-file-both-places", Path: s.path, Line: s.line, Msg: msg})
+		out = append(out, r.grandfather(Finding{Rule: "upstream-file-both-places", Path: s.path, Line: s.line, Msg: msg}, "upstream-file-both-places", s.path))
 	}
 	return out
 }
@@ -385,7 +387,7 @@ func stateRecordedBeforeAppcast(r *Repo) []Finding {
 				}
 			}
 			bad := func(msg string) {
-				out = append(out, Finding{Rule: "state-recorded-before-appcast", Path: w.Path, Line: s.line, Msg: msg})
+				out = append(out, r.grandfather(Finding{Rule: "state-recorded-before-appcast", Path: w.Path, Line: s.line, Msg: msg}, "state-recorded-before-appcast", w.Path))
 			}
 			if len(before) == 0 {
 				bad("release-state-record.sh runs after sign_and_appcast.sh, so the Sparkle dialog lacks the state marker the Release page shows; record the state before signing")
@@ -424,7 +426,7 @@ func stateRecorded(r *Repo) []Finding {
 			}
 		}
 		if first != nil {
-			out = append(out, Finding{Rule: "state-recorded", Path: w.Path, Line: first.line, Msg: name + " finds the last release by its Mavergreen-State line, but this workflow never records one, so every push to main decides to publish again; run release-state.sh then release-state-record.sh --notes-file on the notes before packaging"})
+			out = append(out, r.grandfather(Finding{Rule: "state-recorded", Path: w.Path, Line: first.line, Msg: name + " finds the last release by its Mavergreen-State line, but this workflow never records one, so every push to main decides to publish again; run release-state.sh then release-state-record.sh --notes-file on the notes before packaging"}, "state-recorded", w.Path))
 		}
 	}
 	return out

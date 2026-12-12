@@ -20,7 +20,7 @@ func TestLinuxGateRunsNotes(t *testing.T) {
 	}
 
 	fs := linuxGateRunsNotes(rel(conventions + mac("conventions")))
-	wantFinding(t, "needs only conventions", fs, "linux-gate-runs-notes", "macOS job smoke starts before any Linux job it needs has generated the release notes")
+	wantFinding(t, "needs only conventions", fs, "linux-gate-runs-notes", "macOS job release.yml:smoke starts before any Linux job it needs has generated the release notes")
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 5 {
 		t.Errorf("needs only conventions: want one finding at release.yml:5, got %v", fs)
 	}
@@ -49,7 +49,7 @@ func TestCheckoutFullHistory(t *testing.T) {
 	}
 	const decide = "      - run: sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product x\n"
 	fs := checkoutFullHistory(wf("      - uses: actions/checkout@v6\n", decide))
-	wantFinding(t, "no with", fs, "checkout-full-history", "job ver runs release-decision.sh, which reads the tags, but this actions/checkout is shallow")
+	wantFinding(t, "no with", fs, "checkout-full-history", "job release.yml:ver runs release-decision.sh, which reads the tags, but this actions/checkout is shallow")
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 6 {
 		t.Errorf("no with: want one finding at release.yml:6, got %v", fs)
 	}

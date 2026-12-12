@@ -154,8 +154,8 @@ func deviationsValid(r *Repo) []Finding {
 	}
 	for _, d := range ok {
 		if !knownKey(d.check) {
-			refused = append(refused, Finding{Rule: "deviations-valid", Path: "INGREDIENTS.md", Line: d.line,
-				Msg: `"` + d.check + `" is no deviation any check reads, so it excuses nothing; fix the name or remove the line under INGREDIENTS.md's ## Conformance deviations; known: ` + strings.Join(knownKeys(), ", ")})
+			refused = append(refused, r.grandfather(Finding{Rule: "deviations-valid", Path: "INGREDIENTS.md", Line: d.line,
+				Msg: `"` + d.check + `" is no deviation any check reads, so it excuses nothing; fix the name or remove the line under INGREDIENTS.md's ## Conformance deviations; known: ` + strings.Join(knownKeys(), ", ")}, "deviations-valid", d.check))
 		}
 	}
 	return refused

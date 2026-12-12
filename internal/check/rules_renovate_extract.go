@@ -64,8 +64,8 @@ func renovateExtractLiteral(r *Repo) []Finding {
 			if !linkedDatasources[m.DatasourceTemplate] || m.ExtractVersionTemplate == "" || extractTemplateLiteral(m.ExtractVersionTemplate) {
 				continue
 			}
-			out = append(out, Finding{Rule: rule, Path: path,
-				Msg: "extractVersionTemplate " + m.ExtractVersionTemplate + " cannot say which tag exists, so its pins ship with no change link and the release is refused at publish; write the literal prefix (^v, not ^v?)"})
+			out = append(out, r.grandfather(Finding{Rule: rule, Path: path,
+				Msg: "extractVersionTemplate " + m.ExtractVersionTemplate + " cannot say which tag exists, so its pins ship with no change link and the release is refused at publish; write the literal prefix (^v, not ^v?)"}, rule, path))
 		}
 	}
 	return out

@@ -90,6 +90,15 @@ func (r *Repo) grandfathered(check, key string) bool {
 	return false
 }
 
+// grandfather makes f a warning, naming its line, when conventions-grandfathered names "<check> <repo> <key>".
+func (r *Repo) grandfather(f Finding, check, key string) Finding {
+	if r.grandfathered(check, key) {
+		f.Warn = true
+		f.Msg += " (grandfathered: " + check + " " + r.Name + " " + key + ")"
+	}
+	return f
+}
+
 func (r *Repo) excused(check, key string) bool {
 	return r.deviated(check, key) || r.grandfathered(check, key)
 }
