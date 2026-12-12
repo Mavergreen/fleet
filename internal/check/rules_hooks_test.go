@@ -31,7 +31,15 @@ func TestHookFiles(t *testing.T) {
 		{"a literal path", []string{"build/pkg.sh", stageScript("preinstall", "packaging/hook.sh"), "packaging/hook.sh", h}, "packaging/hook.sh"},
 		{"an equals sign", []string{"build/pkg.sh", "#!/bin/sh\nset -- --preinstall-hook=packaging/hook.sh\n", "packaging/hook.sh", h}, "packaging/hook.sh"},
 		{"a whole variable", []string{"build/pkg.sh", stageScript("preinstall", `"$h"`), "packaging/hook.sh", h}, ""},
-		{"a substitution", []string{"build/pkg.sh", stageScript("preinstall", `"$(dirname "$0")/hook.sh"`), "build/hook.sh", h}, ""},
+		{"another substitution", []string{"build/pkg.sh", stageScript("preinstall", `"$(pwd)/hook.sh"`), "build/hook.sh", h}, ""},
+		{"the script's directory by dirname", []string{"packaging/macos/build.sh", stageScript("postinstall", `"$(dirname "$0")/hook.sh"`), "packaging/macos/hook.sh", h, "hook.sh", h}, "packaging/macos/hook.sh"},
+		{"the script's directory by backquotes", []string{"build/pkg.sh", stageScript("postinstall", "`dirname $0`/hook.sh"), "build/hook.sh", h}, "build/hook.sh"},
+		{"a quoted leading variable", []string{"build/pkg.sh", stageScript("preinstall", `"$REPO"/packaging/hook.sh`), "packaging/hook.sh", h}, "packaging/hook.sh"},
+		{"a CMake source dir", []string{"cmake/pkg.cmake", "add_custom_target(pkg COMMAND sh stage_product.sh\n  --preinstall-hook ${CMAKE_SOURCE_DIR}/dist/hooks/preinstall.sh)\n", "dist/hooks/preinstall.sh", h}, "dist/hooks/preinstall.sh"},
+		{"the one tracked file with that tail", []string{"cmake/package_pkg.sh", stageScript("preinstall", `"$DIST/hooks/preinstall.sh"`), "dist/hooks/preinstall.sh", h}, "dist/hooks/preinstall.sh"},
+		{"two tracked files with that tail", []string{"cmake/package_pkg.sh", stageScript("preinstall", `"$DIST/hooks/preinstall.sh"`), "dist/hooks/preinstall.sh", h, "old/hooks/preinstall.sh", h}, ""},
+		{"a tail that only ends like one", []string{"cmake/package_pkg.sh", stageScript("preinstall", `"$DIST/hooks/preinstall.sh"`), "dist/myhooks/preinstall.sh", h}, ""},
+		{"a literal path matches no tail", []string{"cmake/package_pkg.sh", stageScript("preinstall", "hooks/preinstall.sh"), "dist/hooks/preinstall.sh", h}, ""},
 		{"an untracked target", []string{"build/pkg.sh", stageScript("preinstall", "packaging/gone.sh")}, ""},
 		{"a comment", []string{"build/pkg.sh", "#!/bin/sh\n# --preinstall-hook packaging/hook.sh\n", "packaging/hook.sh", h}, ""},
 		{"a test script", []string{"tests/pkg.sh", stageScript("preinstall", "packaging/hook.sh"), "packaging/hook.sh", h}, ""},
@@ -56,7 +64,7 @@ func TestRuleHookNoExit(t *testing.T) {
 			"true\n[ -z \"$ROOT\" ] && launchctl load x\n", "true\n[ -z \"${ROOT}\" ] && launchctl load x\n",
 			"true\nif x; then\n  [ -z \"$ROOT\" ] && launchctl load x\nfi\n"} {
 			fs := hookNoExit(hookRepo(t, kind, "#!/bin/sh\n"+body))
-			wantFinding(t, kind+": "+body, fs, "hook-no-exit", "a stage_product.sh hook runs in a subshell left of ||, so set -e is ignored and exit ends the generated script; drop it, end the hook with its verdict, and write the guard as if [ -z \"$ROOT\" ]; then …; fi")
+			wantFinding(t, kind+": "+body, fs, "hook-no-exit", "a stage_product.sh hook exits early, sets -e or ends on a [ -z \"$ROOT\" ] && guard: it runs in a subshell left of ||, so exit skips its remaining steps, set -e is silently ignored, and that last line is false on another volume; start it _rc=0, end each essential step || _rc=1 and each best-effort one || true, end the hook [ \"$_rc\" -eq 0 ], and write the guard as if [ -z \"$ROOT\" ]; then …; fi")
 			if len(fs) != 1 || fs[0].Path != "packaging/hook.sh" || fs[0].Line < 2 {
 				t.Errorf("%s: %q: want one finding in packaging/hook.sh past line 1, got %v", kind, body, fs)
 			}

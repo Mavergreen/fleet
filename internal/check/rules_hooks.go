@@ -10,8 +10,9 @@ import (
 type hook struct{ path, kind string }
 
 var (
-	hookFlag = regexp.MustCompile(`(^|[[:space:]])--(pre|post)install-hook(=|[[:space:]]+)("[^"]*"|'[^']*'|[^[:space:]"';|&)]+)`)
-	varRoot  = regexp.MustCompile("^\\$(\\{[A-Za-z_][A-Za-z0-9_]*\\}|[A-Za-z_][A-Za-z0-9_]*)/([^$`]+)$")
+	hookFlag   = regexp.MustCompile("(^|[[:space:]])--(pre|post)install-hook(=|[[:space:]]+)((\"[^\"]*\"|'[^']*'|`[^`]*`|[^[:space:]\"'`;|&)])+)")
+	varRoot    = regexp.MustCompile("^\\$(\\{[A-Za-z_][A-Za-z0-9_]*\\}|[A-Za-z_][A-Za-z0-9_]*)/([^$`]+)$")
+	scriptsDir = regexp.MustCompile("^(\\$\\(dirname \\$0\\)|`dirname \\$0`)/([^$`]+)$")
 )
 
 // hooks is every install hook the repo stages: each path its own scripts and workflows pass literally,
@@ -28,7 +29,7 @@ func (r *Repo) hooks() []hook {
 	}
 	r.stagingLines(func(dir, l string) {
 		for _, m := range hookFlag.FindAllStringSubmatch(l, -1) {
-			if p := r.resolveHook(dir, strings.Trim(m[4], `"'`)); p != "" {
+			if p := r.resolveHook(dir, strings.NewReplacer(`"`, "", `'`, "").Replace(m[4])); p != "" {
 				add(hook{p, m[2] + "install"})
 			}
 		}
@@ -42,28 +43,28 @@ func (r *Repo) hooks() []hook {
 	return out
 }
 
-// stagingLines calls each with every live line of the workflows and of the shell scripts outside
-// tests/, and the directory a relative path in it may be relative to.
+// stagingLines calls each with every live line of the files pkg-staged reads for a stage_product.sh
+// call, and the file's directory.
 func (r *Repo) stagingLines(each func(dir, line string)) {
-	for _, w := range r.Workflows {
-		for _, l := range strings.Split(string(w.Raw), "\n") {
-			each("", trailingRemark.ReplaceAllString(l, ""))
-		}
-	}
-	for _, f := range outsideTests(r.sources("*.sh"), false) {
+	for _, f := range outsideTests(r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt"), false) {
 		for _, l := range r.liveLines(f, true) {
 			each(path.Dir(f), l)
 		}
 	}
 }
 
+// resolveHook finds the tracked file a hook argument names, with its quotes gone: a literal path
+// from the root or dir; $(dirname $0)/tail from dir; $VAR/tail from the root or dir, else the one
+// tracked file ending in /tail.
 func (r *Repo) resolveHook(dir, v string) string {
-	rest := v
-	if strings.ContainsAny(v, "$`") {
-		m := varRoot.FindStringSubmatch(v)
-		if m == nil {
-			return ""
+	if m := scriptsDir.FindStringSubmatch(v); m != nil {
+		if c := path.Join(dir, m[2]); r.isTracked(c) {
+			return c
 		}
+		return ""
+	}
+	rest, m := v, varRoot.FindStringSubmatch(v)
+	if m != nil {
 		rest = m[2]
 	}
 	for _, c := range []string{path.Clean(rest), path.Clean(path.Join(dir, rest))} {
@@ -71,7 +72,19 @@ func (r *Repo) resolveHook(dir, v string) string {
 			return c
 		}
 	}
-	return ""
+	if m == nil {
+		return ""
+	}
+	only := ""
+	for _, f := range r.Own() {
+		if strings.HasSuffix(f, "/"+path.Clean(rest)) {
+			if only != "" {
+				return ""
+			}
+			only = f
+		}
+	}
+	return only
 }
 
 // hookFiles is every hook file's path, once.
@@ -94,7 +107,7 @@ var (
 // hookNoExit: a --preinstall-hook or --postinstall-hook holds no exit and no set -e, and does not end
 // on a [ -z "$ROOT" ] && guard, which is false on another volume.
 func hookNoExit(r *Repo) []Finding {
-	const msg = "a stage_product.sh hook runs in a subshell left of ||, so set -e is ignored and exit ends the generated script; drop it, end the hook with its verdict, and write the guard as if [ -z \"$ROOT\" ]; then …; fi"
+	const msg = "a stage_product.sh hook exits early, sets -e or ends on a [ -z \"$ROOT\" ] && guard: it runs in a subshell left of ||, so exit skips its remaining steps, set -e is silently ignored, and that last line is false on another volume; start it _rc=0, end each essential step || _rc=1 and each best-effort one || true, end the hook [ \"$_rc\" -eq 0 ], and write the guard as if [ -z \"$ROOT\" ]; then …; fi"
 	var out []Finding
 	done := map[string]bool{}
 	for _, h := range r.hooks() {

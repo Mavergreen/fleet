@@ -216,9 +216,17 @@ and does not end with
 since the hook runs in a subshell left of
 .Ql || ,
 its last command's status is its verdict, and that line is false on another volume.
-A hook passed through a variable alone, such as
+A hook is found in the shell scripts, workflows and CMake files outside
+.Pa tests/ ,
+named by a literal path, by
+.Ql $(dirname \(dq$0\(dq)/ Ns Ar path
+from the calling file's directory, or by
+.Ql $VAR/ Ns Ar path
+from the repo root or that directory, else as the one tracked file ending in
+.Pa / Ns Ar path .
+A hook named only by a bare variable, such as
 .Ql \(dq$h\(dq ,
-is not read.
+or by another substitution is not read.
 .It Ql hook-root-guard
 Such a hook runs
 .Ql launchctl ,
