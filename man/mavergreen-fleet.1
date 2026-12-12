@@ -144,13 +144,16 @@ since those scripts read the tags.
 .It Ql required-gate-present
 A workflow triggered by
 .Ql pull_request ,
-unless its every job calls a reusable workflow, has a job named
+unless its every job calls a reusable workflow, has a job keyed
+.Ql required
+and named
 .Ql required (<stem>)
 that needs every other job, runs
 .Ql if: always()
 and uses
 .Ql Mavergreen/shipyard/.github/actions/required-gate@v1 ,
 so branch protection covers a job added later.
+It only warns, and does not fail the check, until the family has adopted the gate.
 .It Ql upstream-file-both-places
 Once any step that runs
 .Pa version.sh ,

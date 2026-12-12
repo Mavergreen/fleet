@@ -185,6 +185,7 @@ func onPullRequest(w Workflow) bool {
 
 // requiredGatePresent: a PR-triggered workflow ends in a required (<stem>) job that needs every other
 // job, runs always() and uses required-gate@v1, so branch protection names one check per workflow.
+// It warns until most of the family carries the gate.
 func requiredGatePresent(r *Repo) []Finding {
 	var out []Finding
 	for _, w := range r.Workflows {
@@ -210,7 +211,7 @@ func requiredGatePresent(r *Repo) []Finding {
 			}
 		}
 		bad := func(line int, msg string) {
-			out = append(out, Finding{Rule: "required-gate-present", Path: w.Path, Line: line, Msg: msg})
+			out = append(out, Finding{Rule: "required-gate-present", Path: w.Path, Line: line, Msg: msg, Warn: true})
 		}
 		if gate < 0 {
 			line := 1

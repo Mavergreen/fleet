@@ -89,36 +89,46 @@ func TestRequiredGatePresent(t *testing.T) {
 		return repo(t, files)
 	}
 	const pr = "\n  pull_request:\n    branches: [main]"
+	present := func(r *Repo) []Finding {
+		t.Helper()
+		fs := requiredGatePresent(r)
+		for _, f := range fs {
+			if !f.Warn {
+				t.Errorf("want a warning, got %v", f)
+			}
+		}
+		return fs
+	}
 
-	fs := requiredGatePresent(ci(pr, job("a")+job("b")))
+	fs := present(ci(pr, job("a")+job("b")))
 	wantFinding(t, "no required job", fs, "required-gate-present", "ci.yml has no required (ci) job needing every other job, so branch protection cannot cover a job added later")
 	if len(fs) != 1 || fs[0].Path != ".github/workflows/ci.yml" || fs[0].Line != 4 {
 		t.Errorf("no required job: want one finding at ci.yml:4, got %v", fs)
 	}
-	fs = requiredGatePresent(ci(pr, job("a")+job("b")+required("ci", "a", always, gate)))
+	fs = present(ci(pr, job("a")+job("b")+required("ci", "a", always, gate)))
 	wantFinding(t, "needs only a", fs, "required-gate-present", "required (ci) does not need b")
 	if len(fs) != 1 {
 		t.Errorf("needs only a: want one finding, got %v", fs)
 	}
-	wantNone(t, "the fix", requiredGatePresent(ci(pr, job("a")+job("b")+required("ci", "a, b", always, gate))))
-	wantFinding(t, "no if: always()", requiredGatePresent(ci(pr, job("a")+required("ci", "a", "", gate))), "required-gate-present", "has no if: always()")
-	wantFinding(t, "another if", requiredGatePresent(ci(pr, job("a")+required("ci", "a", "    if: success()\n", gate))), "required-gate-present", "has no if: always()")
-	wantFinding(t, "no gate action", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, "actions/github-script@v8"))), "required-gate-present", "does not use "+gate)
+	wantNone(t, "the fix", present(ci(pr, job("a")+job("b")+required("ci", "a, b", always, gate))))
+	wantFinding(t, "no if: always()", present(ci(pr, job("a")+required("ci", "a", "", gate))), "required-gate-present", "has no if: always()")
+	wantFinding(t, "another if", present(ci(pr, job("a")+required("ci", "a", "    if: success()\n", gate))), "required-gate-present", "has no if: always()")
+	wantFinding(t, "no gate action", present(ci(pr, job("a")+required("ci", "a", always, "actions/github-script@v8"))), "required-gate-present", "does not use "+gate)
 	keyed := strings.Replace(required("ci", "a", always, gate), "  required:\n", "  gate:\n", 1)
-	wantFinding(t, "named right under another key", requiredGatePresent(ci(pr, job("a")+keyed)), "required-gate-present", "no required (ci) job")
-	wantFinding(t, "wrong stem", requiredGatePresent(ci(pr, job("a")+required("release", "a", always, gate))), "required-gate-present", "no required (ci) job")
-	wantFinding(t, "on: scalar", requiredGatePresent(ci("pull_request", job("a"))), "required-gate-present", "required (ci)")
-	wantFinding(t, "on: list", requiredGatePresent(ci("[push, pull_request]", job("a"))), "required-gate-present", "required (ci)")
-	wantNone(t, "push only", requiredGatePresent(ci("\n  push:\n    branches: [main]", job("a"))))
+	wantFinding(t, "named right under another key", present(ci(pr, job("a")+keyed)), "required-gate-present", "no required (ci) job")
+	wantFinding(t, "wrong stem", present(ci(pr, job("a")+required("release", "a", always, gate))), "required-gate-present", "no required (ci) job")
+	wantFinding(t, "on: scalar", present(ci("pull_request", job("a"))), "required-gate-present", "required (ci)")
+	wantFinding(t, "on: list", present(ci("[push, pull_request]", job("a"))), "required-gate-present", "required (ci)")
+	wantNone(t, "push only", present(ci("\n  push:\n    branches: [main]", job("a"))))
 	callers := "  conventions:\n    uses: Mavergreen/shipyard/.github/workflows/family-conventions.yml@v1\n  linux:\n    uses: ./.github/workflows/linux-host.yml\n"
-	wantNone(t, "all callers", requiredGatePresent(ci(pr, callers)))
-	wantFinding(t, "caller job with a steps job", requiredGatePresent(ci(pr, callers+job("a")+required("ci", "a", always, gate))), "required-gate-present", "does not need conventions")
-	wantNone(t, "caller job", requiredGatePresent(ci(pr, callers+job("a")+required("ci", "conventions, linux, a", always, gate))))
+	wantNone(t, "all callers", present(ci(pr, callers)))
+	wantFinding(t, "caller job with a steps job", present(ci(pr, callers+job("a")+required("ci", "a", always, gate))), "required-gate-present", "does not need conventions")
+	wantNone(t, "caller job", present(ci(pr, callers+job("a")+required("ci", "conventions, linux, a", always, gate))))
 	callerGate := "  required:\n    name: required (ci)\n    if: always()\n    needs: [a]\n    uses: ./.github/workflows/gate.yml\n"
-	wantFinding(t, "required job is a caller", requiredGatePresent(ci(pr, job("a")+callerGate)), "required-gate-present", "does not use")
+	wantFinding(t, "required job is a caller", present(ci(pr, job("a")+callerGate)), "required-gate-present", "does not use")
 	const local = "./.github/actions/required-gate"
-	wantFinding(t, "local action outside shipyard", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, local))), "required-gate-present", "does not use")
-	wantNone(t, "local action in shipyard", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, local), shipyardMarker)))
+	wantFinding(t, "local action outside shipyard", present(ci(pr, job("a")+required("ci", "a", always, local))), "required-gate-present", "does not use")
+	wantNone(t, "local action in shipyard", present(ci(pr, job("a")+required("ci", "a", always, local), shipyardMarker)))
 }
 
 func TestUpstreamFileBothPlaces(t *testing.T) {
