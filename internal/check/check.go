@@ -102,6 +102,7 @@ func Rules() []Rule {
 		{"linux-gate-runs-notes", linuxGateRunsNotes},
 		{"checkout-full-history", checkoutFullHistory},
 		{"required-gate-present", requiredGatePresent},
+		{"upstream-file-both-places", upstreamFileBothPlaces},
 	}
 }
 

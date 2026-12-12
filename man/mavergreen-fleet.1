@@ -146,6 +146,23 @@ that needs every other job, runs
 and uses
 .Ql Mavergreen/shipyard/.github/actions/required-gate@v1 ,
 so branch protection covers a job added later.
+.It Ql upstream-file-both-places
+Once any step that runs
+.Pa version.sh ,
+.Pa release-version.sh ,
+.Pa release-decision.sh
+or
+.Pa release-state.sh ,
+or any
+.Pa reconcile.yml
+caller, sets
+.Ev MAVERICKS_UPSTREAM_FILE ,
+every one of them sets it
+.Po the caller through its
+.Ql upstream-file\&:
+input
+.Pc ,
+so the version and the release state read one file.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

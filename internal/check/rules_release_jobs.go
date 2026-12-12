@@ -3,6 +3,7 @@ package check
 import (
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -234,6 +235,78 @@ func requiredGatePresent(r *Repo) []Finding {
 		}
 		if !uses {
 			bad(line, name+" does not use "+requiredGate+", so it passes whatever the jobs it needs did; add a step that uses it with needs: ${{ toJSON(needs) }}")
+		}
+	}
+	return out
+}
+
+func jobAssigns(job *yaml.Node, name string) bool {
+	for _, s := range stepsOf(get(job, "steps")) {
+		for _, l := range runLines(s) {
+			if strings.Contains(l.text, name+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const upstreamFile = "MAVERICKS_UPSTREAM_FILE"
+
+var versionReaders = []string{"version.sh", "release-version.sh", "release-decision.sh"}
+
+type upstreamSite struct {
+	path, where string
+	line        int
+	sets        bool
+}
+
+// upstreamFileBothPlaces: a repo that sets MAVERICKS_UPSTREAM_FILE for version.sh sets it wherever
+// release-state.sh renders state too, and the reverse, so the digest and the version read one file.
+func upstreamFileBothPlaces(r *Repo) []Finding {
+	var sites []upstreamSite
+	for _, w := range r.Workflows {
+		if reusableOnly(w) {
+			continue
+		}
+		wfSets := get(get(w.Root, "env"), upstreamFile) != nil
+		_, jobs := pairs(get(w.Root, "jobs"))
+		for _, j := range jobs {
+			if strings.HasSuffix(strings.SplitN(text(get(j, "uses")), "@", 2)[0], ".github/workflows/reconcile.yml") {
+				sites = append(sites, upstreamSite{w.Path, "reconcile.yml renders state", get(j, "uses").Line, text(get(get(j, "with"), "upstream-file")) != ""})
+				continue
+			}
+			jobSets := wfSets || get(get(j, "env"), upstreamFile) != nil || jobAssigns(j, upstreamFile)
+			for _, s := range stepsOf(get(j, "steps")) {
+				where := ""
+				for _, v := range versionReaders {
+					if where == "" && stepRuns(s, v) {
+						where = v + " runs"
+					}
+				}
+				if where == "" && stepRuns(s, "release-state.sh") {
+					where = "release-state.sh renders state"
+				}
+				if where != "" {
+					sites = append(sites, upstreamSite{w.Path, where, s.Line, jobSets || get(get(s, "env"), upstreamFile) != nil})
+				}
+			}
+		}
+	}
+	set := ""
+	for _, s := range sites {
+		if set == "" && s.sets {
+			set = s.where + " (" + path.Base(s.path) + ":" + strconv.Itoa(s.line) + ")"
+		}
+	}
+	if set == "" {
+		return nil
+	}
+	var out []Finding
+	for _, s := range sites {
+		if !s.sets {
+			out = append(out, Finding{Rule: "upstream-file-both-places", Path: s.path, Line: s.line,
+				Msg: upstreamFile + " is set where " + set + " but not where " + s.where + ", so the digest and the version read different files; set it in both"})
 		}
 	}
 	return out

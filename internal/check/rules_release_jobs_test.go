@@ -110,3 +110,44 @@ func TestRequiredGatePresent(t *testing.T) {
 	wantFinding(t, "local action outside shipyard", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, local))), "required-gate-present", "does not use")
 	wantNone(t, "local action in shipyard", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, local), shipyardMarker)))
 }
+
+func TestUpstreamFileBothPlaces(t *testing.T) {
+	const env = "        env: { MAVERICKS_UPSTREAM_FILE: components/x/version }\n"
+	step := func(run, env string) string { return "      - run: " + run + "\n" + env }
+	ver := func(env string) string { return step("sh \"$SHIPYARD_SCRIPTS/version.sh\" auto", env) }
+	state := func(env string) string {
+		return step("sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --digest \"$(sh \"$SHIPYARD_SCRIPTS/release-state.sh\")\"", env)
+	}
+	job := func(steps string) string { return "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n" + steps }
+	rel := func(top, steps string, extra ...string) *Repo {
+		files := map[string]string{".github/workflows/release.yml": "on: push\n" + top + job(steps)}
+		for i := 0; i+1 < len(extra); i += 2 {
+			files[extra[i]] = extra[i+1]
+		}
+		return repo(t, files)
+	}
+	reconcile := func(with string) []string {
+		return []string{".github/workflows/reconcile.yml", "on: { schedule: [{cron: '0 0 * * *'}] }\njobs:\n  reconcile:\n    uses: Mavergreen/shipyard/.github/workflows/reconcile.yml@v1\n" + with}
+	}
+
+	fs := upstreamFileBothPlaces(rel("", ver(env)+state("")))
+	wantFinding(t, "version only", fs, "upstream-file-both-places", "MAVERICKS_UPSTREAM_FILE is set where version.sh runs (release.yml:6) but not where release-state.sh renders state, so the digest and the version read different files; set it in both")
+	if len(fs) != 1 || fs[0].Path != ".github/workflows/release.yml" || fs[0].Line != 8 {
+		t.Errorf("version only: want one finding at release.yml:8, got %v", fs)
+	}
+	wantNone(t, "both steps", upstreamFileBothPlaces(rel("", ver(env)+state(env))))
+	wantNone(t, "neither", upstreamFileBothPlaces(rel("", ver("")+state(""), reconcile("")...)))
+	wantNone(t, "caller job", upstreamFileBothPlaces(rel("", ver(env)+state(env), reconcile("    with: { upstream-file: components/x/version }\n")...)))
+	wantFinding(t, "caller without upstream-file", upstreamFileBothPlaces(rel("", ver(env)+state(env), reconcile("    with: { dispatch-field: reconcile=true }\n")...)), "upstream-file-both-places", "but not where reconcile.yml renders state")
+	wantFinding(t, "state only", upstreamFileBothPlaces(rel("", ver("")+state(env))), "upstream-file-both-places", "is set where release-state.sh renders state (release.yml:7) but not where version.sh runs")
+	wantFinding(t, "decision step without it", upstreamFileBothPlaces(rel("", step("sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product x", "")+state(env))), "upstream-file-both-places", "not where release-decision.sh runs")
+	wantFinding(t, "folded", upstreamFileBothPlaces(rel("", ver(env)+"      - run: |\n          digest=\"$(GH_TOKEN=x \\\n            sh \"$SHIPYARD_SCRIPTS/release-state.sh\")\"\n")), "upstream-file-both-places", "release-state.sh renders state")
+	wantNone(t, "record step only", upstreamFileBothPlaces(rel("", ver(env)+step("sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --digest d", ""))))
+	wantNone(t, "workflow env", upstreamFileBothPlaces(rel("env: { MAVERICKS_UPSTREAM_FILE: components/x/version }\n", ver("")+state(""))))
+	jobEnv := repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env: { MAVERICKS_UPSTREAM_FILE: components/x/version }\n    steps:\n" + ver("") + state("") +
+		"  other:\n    runs-on: ubuntu-latest\n    steps:\n" + ver(env)})
+	wantNone(t, "job env", upstreamFileBothPlaces(jobEnv))
+	wantNone(t, "set in the job's run", upstreamFileBothPlaces(rel("", step("echo MAVERICKS_UPSTREAM_FILE=components/x/version >> \"$GITHUB_ENV\"", "")+ver("")+state(""), ".github/workflows/other.yml", "on: push\n"+job(ver(env)))))
+	reusable := ".github/workflows/reusable.yml"
+	wantNone(t, "reusable workflow", upstreamFileBothPlaces(rel("", ver("")+state(""), reusable, "on: workflow_call\n"+job("      - env: { MAVERICKS_UPSTREAM_FILE: \"${{ inputs.upstream-file }}\" }\n        run: sh \"$SHIPYARD_SCRIPTS/release-state.sh\"\n"))))
+}
