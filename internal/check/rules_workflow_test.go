@@ -242,19 +242,20 @@ func TestNoTagTrigger(t *testing.T) {
 
 // Ported from shipyard's checks 1 and 1b cases (tests/check-family-conventions-1-test.sh).
 func TestReleaseConcurrency(t *testing.T) {
-	const shipped = "concurrency:\n  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+	const shipped = "concurrency:\n  group: release-${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main') && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
 	rel := func(conc string) *Repo {
 		return repo(t, map[string]string{".github/workflows/release.yml": "name: release\non:\n  push:\n    branches: [main]\n" + conc + "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"})
 	}
 	if got := rules(releaseConcurrency(rel(shipped))); got != "" {
 		t.Errorf("the shipped block: got %q", got)
 	}
-	folded := "concurrency:\n  group: >-\n    release-${{ github.event_name == 'pull_request'\n                && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+	folded := "concurrency:\n  group: >-\n    release-${{ (github.event_name == 'pull_request'\n                 || github.event_name == 'push' && github.ref == 'refs/heads/main')\n                && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
 	if got := rules(releaseConcurrency(rel(folded))); got != "" {
 		t.Errorf("the shipped block folded across lines: got %q", got)
 	}
 	for name, c := range map[string]struct{ conc, says string }{
 		"missing":                   {"", "concurrency"},
+		"main pushes overlap":       {"concurrency:\n  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", "refs/heads/main"},
 		"single group":              {"concurrency:\n  group: release-${{ github.ref }}\n  cancel-in-progress: false\n", "queued"},
 		"old shared dispatch group": {"concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'local_release' || github.ref }}\n  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}\n", "run_id"},
 		"cancels a publish":         {"concurrency:\n  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n  cancel-in-progress: true\n", "pull_request"},

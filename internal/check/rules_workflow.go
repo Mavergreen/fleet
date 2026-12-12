@@ -325,7 +325,7 @@ func releaseConcurrency(r *Repo) []Finding {
 			if root != nil {
 				line = root.Line
 			}
-			bad(line, "the workflow declares no concurrency:, so two publishes can race one tag; add group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }} and cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
+			bad(line, "the workflow declares no concurrency:, so two publishes can race one tag; add group: release-${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main') && github.ref || github.run_id }} and cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
 			continue
 		}
 		group := text(get(conc, "group"))
@@ -334,6 +334,8 @@ func releaseConcurrency(r *Repo) []Finding {
 		}
 		if !strings.Contains(group, "github.run_id") {
 			bad(conc.Line, "the concurrency group is shared between runs that can publish: a queued one is evicted by the next arrival and its release never happens; key it per run with github.run_id")
+		} else if !strings.Contains(group, "refs/heads/main") {
+			bad(conc.Line, "two pushes to main run at once, derive the same version, and the later one fails at publish; queue them in one group keyed on github.ref == 'refs/heads/main': "+`group: release-${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main') && github.ref || github.run_id }} and cancel-in-progress: ${{ github.event_name == 'pull_request' }}`)
 		}
 		if c := get(conc, "cancel-in-progress"); c == nil || !strings.Contains(text(c), "pull_request") {
 			bad(conc.Line, "cancel-in-progress can cancel a run that publishes; set it to ${{ github.event_name == 'pull_request' }}, the only event that may supersede")
