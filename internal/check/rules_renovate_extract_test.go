@@ -27,6 +27,23 @@ func TestRuleRenovateExtractLiteral(t *testing.T) {
 	wantFinding(t, "no version group", el("github-releases", `^v1$`), "renovate-extract-literal", "^v, not ^v?")
 	wantFinding(t, "two version groups", el("github-releases", `^(?<version>.+)-(?<version>.+)$`), "renovate-extract-literal", "^v, not ^v?")
 	wantFinding(t, "a quantified group", el("github-releases", `^v(?<version>.+)?$`), "renovate-extract-literal", "^v, not ^v?")
+	for tmpl, defect := range map[string]string{
+		`^apple-codesign/(?<version>.+)$`: `^apple-codesign/(?<version>.+)$ has an unescaped /, so renovate-link.py cannot say which tag it names`,
+		`^v?(?<version>.+)$`:              `makes v optional or repeated with ?`,
+		`^v.(?<version>.+)$`:              `has an unescaped .`,
+		`^[vV](?<version>.+)$`:            `has [, which is not literal text`,
+		`^v\\d(?<version>.+)$`:            `escapes what is not . - _ or /`,
+		`v(?<version>.+)$`:                `does not start with ^`,
+		`^v(?<version>.+)`:                `does not end with $`,
+		`^v1$`:                            `has no (?<version>…) group`,
+		`^v(?<version>.+$`:                `never closes its (?<version> group`,
+		`^v(?<version>.+)-é$`:             `has é, which`,
+		`^(?<version>.+)-(?<version>.+)$`: `has (, which`,
+	} {
+		wantFinding(t, tmpl, el("github-releases", tmpl), "renovate-extract-literal", defect)
+	}
+	wantFinding(t, "the fix", el("github-releases", `^apple-codesign/(?<version>.+)$`), "renovate-extract-literal", `; write it ^<literal>(?<version>…)<literal>$, with . and / escaped as \. and \/ (so ^v, not ^v?)`)
+	wantNone(t, "an escaped slash", el("github-releases", `^apple-codesign\\/(?<version>.+)$`))
 	wantNone(t, "literal v", el("github-releases", `^v(?<version>.+)$`))
 	wantNone(t, "no prefix", el("github-releases", `^(?<version>.+)$`))
 	wantNone(t, "escaped literals", el("github-tags", `^swift-(?<version>.+)-RELEASE\\.x$`))

@@ -202,7 +202,21 @@ or
 .Ql github-tags
 datasource has an
 .Ql extractVersionTemplate
-that is literal text around one
+that is literal text
+.Po letters, digits,
+.Ql _
+and
+.Ql - ,
+with
+.Ql \&.
+and
+.Ql /
+escaped as
+.Ql \e.
+and
+.Ql \e/
+.Pc
+around one
 .Ql (?<version>...)
 group, anchored with
 .Ql ^
