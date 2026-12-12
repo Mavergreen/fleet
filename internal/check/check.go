@@ -99,6 +99,7 @@ func Rules() []Rule {
 		{"release-decision-used", releaseDecisionUsed},
 		{"apple-clang-declared", appleClangDeclared},
 		{"deviation-unused", deviationUnused},
+		{"linux-gate-runs-notes", linuxGateRunsNotes},
 	}
 }
 
