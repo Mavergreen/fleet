@@ -49,7 +49,7 @@ type ssParser struct {
 	cur        int
 	cign       bool
 	aend       int
-	cmd        func(word string, line int)
+	cmd        func(word string, line int, dynamic bool)
 }
 
 var (
@@ -796,9 +796,10 @@ func (p *ssParser) simple() int {
 					}
 					skip = prefixArgFlags[prefix][w]
 				case !known:
+					p.cmd(p.TV, p.TL, true)
 					at = false
 				default:
-					p.cmd(w, p.TL)
+					p.cmd(w, p.TL, false)
 					if commandPrefixes[path.Base(w)] {
 						prefix = path.Base(w)
 					} else {
@@ -1019,6 +1020,8 @@ func (p *ssParser) parseCommand() int {
 type commandHit struct {
 	word string
 	line int
+	// dynamic marks a word with a $ or backquote in it, which is as written, not as the shell runs it.
+	dynamic bool
 }
 
 // commandWords lists the words a script runs at command position, with their lines; ok is false
@@ -1030,7 +1033,7 @@ func commandWords(raw []string) (hits []commandHit, ok bool) {
 	p := &ssParser{raw: raw, n: len(raw), P: 1, LINE: 1, S: strings.Join(raw, "\n") + "\n"}
 	p.L = len(p.S)
 	p.nodes = []ssNode{{}}
-	p.cmd = func(w string, l int) { hits = append(hits, commandHit{w, l}) }
+	p.cmd = func(w string, l int, dyn bool) { hits = append(hits, commandHit{w, l, dyn}) }
 	p.parseList("top", 0, false)
 	if !p.abort {
 		p.nextToken()

@@ -37,6 +37,10 @@ func offMac(job *yaml.Node) bool {
 	return true
 }
 
+// cmakeVar is "VAR=$(command -v cmake)" (or ctest, cpack), quoted or not; varUse is a later "$VAR" or "${VAR}".
+var cmakeVar = regexp.MustCompile(`^[[:space:]]*(?:export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)="?\$\(command -v (?:cmake|ctest|cpack)\)"?[[:space:]]*(?:#.*)?$`)
+var varUse = regexp.MustCompile(`^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$`)
+
 // shipyardCMakeUsed: configure, test and package with shipyard-cmake, shipyard-ctest and
 // shipyard-cpack, in shell scripts outside tests/ and in the run: steps of every job that may run on
 // macOS, where the launchers pick the pinned cmake.
@@ -66,9 +70,22 @@ func launcherOnly(r *Repo) []Finding {
 			}
 			return
 		}
+		viaVar := map[string]bool{}
+		for _, l := range lines {
+			if m := cmakeVar.FindStringSubmatch(l); m != nil {
+				viaVar[m[1]] = true
+			}
+		}
 		last := -1
 		for _, w := range words {
-			switch path.Base(w.word) {
+			name := w.word
+			if w.dynamic {
+				name = ""
+				if m := varUse.FindStringSubmatch(strings.Trim(w.word, `"`)); m != nil && viaVar[m[1]+m[2]] {
+					name = "cmake"
+				}
+			}
+			switch path.Base(name) {
 			case "cmake", "ctest", "cpack":
 				if w.line-1 != last {
 					report(w.line - 1)

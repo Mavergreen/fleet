@@ -166,3 +166,19 @@ func TestBuildRulesNeedARelease(t *testing.T) {
 		wantNone(t, "no release.yml", f(r))
 	}
 }
+
+func TestLauncherOnlyFollowsAVariable(t *testing.T) {
+	body := "#!/bin/sh\nsc=\"$(command -v cmake)\"\n\"$sc\" -S . -B b\n"
+	fs := launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", body))
+	if len(fs) != 1 || fs[0].Rule != "launcher-only" || fs[0].Line != 3 || fs[0].Path != "build/b.sh" {
+		t.Fatalf("want one launcher-only finding at build/b.sh:3, got %v", fs)
+	}
+	for _, use := range []string{"$sc -S .", "${sc} -S ."} {
+		wantFinding(t, use, launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", "sc=$(command -v ctest)\n"+use+"\n")), "launcher-only", "runs plain")
+	}
+	wantNone(t, "a variable naming another command", launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", "sc=\"$(command -v git)\"\n\"$sc\" status\n")))
+	wantNone(t, "a variable never run", launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", "sc=\"$(command -v cmake)\"\necho \"$sc\"\n")))
+	r := pkgRepo(t, ciOK, devs("shipyard-cmake-only:build/b.sh: a reason"), "build/b.sh", body)
+	wantNone(t, "declared", launcherOnly(r))
+	wantNone(t, "declared and used", deviationUnused(&Repo{Ingredients: r.Ingredients, used: r.used, fullRun: true}))
+}
