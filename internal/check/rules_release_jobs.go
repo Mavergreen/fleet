@@ -27,6 +27,9 @@ func runLines(step *yaml.Node) []runLine {
 	var out []runLine
 	cur, start := "", -1
 	for i, l := range strings.Split(run.Value, "\n") {
+		if cur == "" && strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
 		if start < 0 {
 			start = i
 		}
@@ -34,9 +37,7 @@ func runLines(step *yaml.Node) []runLine {
 			cur += strings.TrimSuffix(l, "\\") + " "
 			continue
 		}
-		if c := cur + l; !strings.HasPrefix(strings.TrimSpace(c), "#") {
-			out = append(out, runLine{c, first + start})
-		}
+		out = append(out, runLine{cur + l, first + start})
 		cur, start = "", -1
 	}
 	return out
@@ -196,7 +197,7 @@ func requiredGatePresent(r *Repo) []Finding {
 		name := "required (" + strings.TrimSuffix(strings.TrimSuffix(file, ".yml"), ".yaml") + ")"
 		gate := -1
 		for i, j := range vals {
-			if text(get(j, "name")) == name {
+			if ks[i].Value == "required" && text(get(j, "name")) == name {
 				gate = i
 			}
 		}
@@ -211,7 +212,7 @@ func requiredGatePresent(r *Repo) []Finding {
 					line = k.Line
 				}
 			}
-			bad(line, file+" has no "+name+" job needing every other job, so branch protection cannot cover a job added later; add a job named "+name+" with if: always(), needs: on every other job, and a step that uses "+requiredGate+" (SKILL \"The required gate\")")
+			bad(line, file+" has no "+name+" job needing every other job, so branch protection cannot cover a job added later; add a job required: with name: "+name+", if: always(), needs: on every other job, and a step that uses "+requiredGate+" (SKILL \"The required gate\")")
 			continue
 		}
 		j, line := vals[gate], ks[gate].Line
@@ -240,20 +241,29 @@ func requiredGatePresent(r *Repo) []Finding {
 	return out
 }
 
-func jobAssigns(job *yaml.Node, name string) bool {
-	for _, s := range stepsOf(get(job, "steps")) {
-		for _, l := range runLines(s) {
-			if strings.Contains(l.text, name+"=") {
-				return true
-			}
+func stepAssigns(step *yaml.Node, name string, toEnvFile bool) bool {
+	for _, l := range runLines(step) {
+		if strings.Contains(l.text, name+"=") && (!toEnvFile || strings.Contains(l.text, "GITHUB_ENV")) {
+			return true
 		}
 	}
 	return false
 }
 
-const upstreamFile = "MAVERICKS_UPSTREAM_FILE"
+// jobAssigns: only a $GITHUB_ENV write outlives its step; an inline prefix or export does not.
+func jobAssigns(job *yaml.Node, name string) bool {
+	for _, s := range stepsOf(get(job, "steps")) {
+		if stepAssigns(s, name, true) {
+			return true
+		}
+	}
+	return false
+}
 
-var versionReaders = []string{"version.sh", "release-version.sh", "release-decision.sh"}
+const (
+	upstreamFile  = "MAVERICKS_UPSTREAM_FILE"
+	reconcileSite = "reconcile.yml renders state"
+)
 
 type upstreamSite struct {
 	path, where string
@@ -261,8 +271,7 @@ type upstreamSite struct {
 	sets        bool
 }
 
-// upstreamFileBothPlaces: a repo that sets MAVERICKS_UPSTREAM_FILE for version.sh sets it wherever
-// release-state.sh renders state too, and the reverse, so the digest and the version read one file.
+// upstreamFileBothPlaces: MAVERICKS_UPSTREAM_FILE set where version.sh or release-state.sh reads it is set at all of them.
 func upstreamFileBothPlaces(r *Repo) []Finding {
 	var sites []upstreamSite
 	for _, w := range r.Workflows {
@@ -273,22 +282,22 @@ func upstreamFileBothPlaces(r *Repo) []Finding {
 		_, jobs := pairs(get(w.Root, "jobs"))
 		for _, j := range jobs {
 			if strings.HasSuffix(strings.SplitN(text(get(j, "uses")), "@", 2)[0], ".github/workflows/reconcile.yml") {
-				sites = append(sites, upstreamSite{w.Path, "reconcile.yml renders state", get(j, "uses").Line, text(get(get(j, "with"), "upstream-file")) != ""})
+				sites = append(sites, upstreamSite{w.Path, reconcileSite, get(j, "uses").Line, text(get(get(j, "with"), "upstream-file")) != ""})
 				continue
 			}
 			jobSets := wfSets || get(get(j, "env"), upstreamFile) != nil || jobAssigns(j, upstreamFile)
 			for _, s := range stepsOf(get(j, "steps")) {
 				where := ""
-				for _, v := range versionReaders {
-					if where == "" && stepRuns(s, v) {
-						where = v + " runs"
-					}
-				}
-				if where == "" && stepRuns(s, "release-state.sh") {
+				switch {
+				case stepRuns(s, "version.sh"):
+					where = "version.sh runs"
+				case stepRuns(s, "release-state.sh"):
 					where = "release-state.sh renders state"
+				case stepRuns(s, "release-decision.sh"):
+					where = "release-decision.sh renders state"
 				}
 				if where != "" {
-					sites = append(sites, upstreamSite{w.Path, where, s.Line, jobSets || get(get(s, "env"), upstreamFile) != nil})
+					sites = append(sites, upstreamSite{w.Path, where, s.Line, jobSets || get(get(s, "env"), upstreamFile) != nil || stepAssigns(s, upstreamFile, false)})
 				}
 			}
 		}
@@ -304,10 +313,14 @@ func upstreamFileBothPlaces(r *Repo) []Finding {
 	}
 	var out []Finding
 	for _, s := range sites {
-		if !s.sets {
-			out = append(out, Finding{Rule: "upstream-file-both-places", Path: s.path, Line: s.line,
-				Msg: upstreamFile + " is set where " + set + " but not where " + s.where + ", so the digest and the version read different files; set it in both"})
+		if s.sets {
+			continue
 		}
+		msg := upstreamFile + " is set where " + set + " but not where " + s.where + ", so the digest and the version read different files; set it in both"
+		if s.where == reconcileSite {
+			msg = upstreamFile + " is set where " + set + " but this reconcile.yml caller passes no upstream-file:, so the nightly digest and the version read different files; pass it upstream-file: with the same path"
+		}
+		out = append(out, Finding{Rule: "upstream-file-both-places", Path: s.path, Line: s.line, Msg: msg})
 	}
 	return out
 }

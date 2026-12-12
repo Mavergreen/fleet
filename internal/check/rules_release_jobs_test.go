@@ -1,6 +1,7 @@
 package check
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,7 @@ func TestLinuxGateRunsNotes(t *testing.T) {
 	}
 	wantNone(t, "Linux notes job", linuxGateRunsNotes(rel(conventions+linux("ver", notesStep)+mac("conventions, ver"))))
 	wantNone(t, "folded", linuxGateRunsNotes(rel(linux("ver", "      - run: |\n          V=1 \\\n            sh \"$SHIPYARD_SCRIPTS/release-notes.sh\" --tag v\n")+mac("ver"))))
+	wantNone(t, "comment ending in a backslash", linuxGateRunsNotes(rel(linux("ver", "      - run: |\n          # make the notes \\\n          sh \"$SHIPYARD_SCRIPTS/release-notes.sh\" --tag v\n")+mac("ver"))))
 	wantNone(t, "through needs", linuxGateRunsNotes(rel(linux("ver", notesStep)+"  build:\n    needs: ver\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"+mac("build"))))
 	wantNone(t, "caller job", linuxGateRunsNotes(rel(conventions+linux("ver", notesStep))))
 	wantFinding(t, "notes job not needed", linuxGateRunsNotes(rel(linux("ver", notesStep)+mac(""))), "linux-gate-runs-notes", "smoke")
@@ -96,6 +98,8 @@ func TestRequiredGatePresent(t *testing.T) {
 	wantFinding(t, "no if: always()", requiredGatePresent(ci(pr, job("a")+required("ci", "a", "", gate))), "required-gate-present", "has no if: always()")
 	wantFinding(t, "another if", requiredGatePresent(ci(pr, job("a")+required("ci", "a", "    if: success()\n", gate))), "required-gate-present", "has no if: always()")
 	wantFinding(t, "no gate action", requiredGatePresent(ci(pr, job("a")+required("ci", "a", always, "actions/github-script@v8"))), "required-gate-present", "does not use "+gate)
+	keyed := strings.Replace(required("ci", "a", always, gate), "  required:\n", "  gate:\n", 1)
+	wantFinding(t, "named right under another key", requiredGatePresent(ci(pr, job("a")+keyed)), "required-gate-present", "no required (ci) job")
 	wantFinding(t, "wrong stem", requiredGatePresent(ci(pr, job("a")+required("release", "a", always, gate))), "required-gate-present", "no required (ci) job")
 	wantFinding(t, "on: scalar", requiredGatePresent(ci("pull_request", job("a"))), "required-gate-present", "required (ci)")
 	wantFinding(t, "on: list", requiredGatePresent(ci("[push, pull_request]", job("a"))), "required-gate-present", "required (ci)")
@@ -138,9 +142,15 @@ func TestUpstreamFileBothPlaces(t *testing.T) {
 	wantNone(t, "both steps", upstreamFileBothPlaces(rel("", ver(env)+state(env))))
 	wantNone(t, "neither", upstreamFileBothPlaces(rel("", ver("")+state(""), reconcile("")...)))
 	wantNone(t, "caller job", upstreamFileBothPlaces(rel("", ver(env)+state(env), reconcile("    with: { upstream-file: components/x/version }\n")...)))
-	wantFinding(t, "caller without upstream-file", upstreamFileBothPlaces(rel("", ver(env)+state(env), reconcile("    with: { dispatch-field: reconcile=true }\n")...)), "upstream-file-both-places", "but not where reconcile.yml renders state")
+	wantFinding(t, "caller without upstream-file", upstreamFileBothPlaces(rel("", ver(env)+state(env), reconcile("    with: { dispatch-field: reconcile=true }\n")...)), "upstream-file-both-places", "but this reconcile.yml caller passes no upstream-file:, so the nightly digest and the version read different files; pass it upstream-file: with the same path")
 	wantFinding(t, "state only", upstreamFileBothPlaces(rel("", ver("")+state(env))), "upstream-file-both-places", "is set where release-state.sh renders state (release.yml:7) but not where version.sh runs")
-	wantFinding(t, "decision step without it", upstreamFileBothPlaces(rel("", step("sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product x", "")+state(env))), "upstream-file-both-places", "not where release-decision.sh runs")
+	decide := func(env string) string { return step("sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product x", env) }
+	wantFinding(t, "decision step without it", upstreamFileBothPlaces(rel("", decide("")+state(env), reconcile("    with: { upstream-file: components/x/version }\n")...)), "upstream-file-both-places", "not where release-decision.sh renders state")
+	wantNone(t, "decision, state and caller all set", upstreamFileBothPlaces(rel("", decide(env)+state(env), reconcile("    with: { upstream-file: components/x/version }\n")...)))
+	wantNone(t, "release-version.sh does not read it", upstreamFileBothPlaces(rel("", step("sh \"$SHIPYARD_SCRIPTS/release-version.sh\" --product x", "")+state(env))))
+	inline := step("MAVERICKS_UPSTREAM_FILE=components/x/version sh \"$SHIPYARD_SCRIPTS/version.sh\" auto", "")
+	wantFinding(t, "inline prefix is one step's", upstreamFileBothPlaces(rel("", inline+state(""))), "upstream-file-both-places", "not where release-state.sh renders state")
+	wantFinding(t, "export is one step's", upstreamFileBothPlaces(rel("", step("export MAVERICKS_UPSTREAM_FILE=components/x/version; sh \"$SHIPYARD_SCRIPTS/version.sh\" auto", "")+state(""))), "upstream-file-both-places", "not where release-state.sh renders state")
 	wantFinding(t, "folded", upstreamFileBothPlaces(rel("", ver(env)+"      - run: |\n          digest=\"$(GH_TOKEN=x \\\n            sh \"$SHIPYARD_SCRIPTS/release-state.sh\")\"\n")), "upstream-file-both-places", "release-state.sh renders state")
 	wantNone(t, "record step only", upstreamFileBothPlaces(rel("", ver(env)+step("sh \"$SHIPYARD_SCRIPTS/release-state-record.sh\" --digest d", ""))))
 	wantNone(t, "workflow env", upstreamFileBothPlaces(rel("env: { MAVERICKS_UPSTREAM_FILE: components/x/version }\n", ver("")+state(""))))

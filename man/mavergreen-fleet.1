@@ -149,10 +149,12 @@ so branch protection covers a job added later.
 .It Ql upstream-file-both-places
 Once any step that runs
 .Pa version.sh ,
-.Pa release-version.sh ,
-.Pa release-decision.sh
+.Pa release-state.sh
 or
-.Pa release-state.sh ,
+.Pa release-decision.sh
+.Po which runs
+.Pa release-state.sh
+.Pc ,
 or any
 .Pa reconcile.yml
 caller, sets
