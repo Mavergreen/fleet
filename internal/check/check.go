@@ -100,6 +100,7 @@ func Rules() []Rule {
 		{"apple-clang-declared", appleClangDeclared},
 		{"deviation-unused", deviationUnused},
 		{"linux-gate-runs-notes", linuxGateRunsNotes},
+		{"checkout-full-history", checkoutFullHistory},
 	}
 }
 

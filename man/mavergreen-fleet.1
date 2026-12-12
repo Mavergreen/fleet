@@ -124,6 +124,18 @@ Among its workflow rules:
 In a release workflow, each macOS job needs, directly or through other jobs, a Linux job that runs
 .Pa release-notes.sh ,
 so a refused sentence fails before a macOS runner starts.
+.It Ql checkout-full-history
+A job that runs
+.Pa version.sh ,
+.Pa release-version.sh ,
+.Pa release-decision.sh
+or
+.Pa release-notes.sh
+sets
+.Ql fetch-depth: 0
+on each
+.Ql actions/checkout ,
+since those scripts read the tags.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

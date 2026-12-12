@@ -124,3 +124,33 @@ func linuxGateRunsNotes(r *Repo) []Finding {
 	}
 	return out
 }
+
+var tagReaders = []string{"version.sh", "release-version.sh", "release-decision.sh", "release-notes.sh"}
+
+// checkoutFullHistory: a job whose scripts read the tags checks out every commit and tag.
+func checkoutFullHistory(r *Repo) []Finding {
+	var out []Finding
+	for _, w := range r.Workflows {
+		ks, vals := pairs(get(w.Root, "jobs"))
+		for i, j := range vals {
+			reader := ""
+			for _, s := range tagReaders {
+				if reader == "" && jobRuns(j, s) {
+					reader = s
+				}
+			}
+			if reader == "" {
+				continue
+			}
+			for _, s := range get(j, "steps").Content {
+				u := get(s, "uses")
+				if !strings.HasPrefix(text(u), "actions/checkout@") || text(get(get(s, "with"), "fetch-depth")) == "0" {
+					continue
+				}
+				out = append(out, Finding{Rule: "checkout-full-history", Path: w.Path, Line: u.Line,
+					Msg: "job " + ks[i].Value + " runs " + reader + ", which reads the tags, but this actions/checkout is shallow, so the script sees none of them; set fetch-depth: 0 on it"})
+			}
+		}
+	}
+	return out
+}
