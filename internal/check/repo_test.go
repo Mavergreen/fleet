@@ -213,3 +213,16 @@ func TestOriginSplitsHostOwnerName(t *testing.T) {
 		}
 	}
 }
+
+func TestFromFilesLeavesOutWhatLoadRefuses(t *testing.T) {
+	r := FromFiles("w", map[string][]byte{
+		".github/workflows/bad.yml":    []byte("on: [\n"),
+		".github/workflows/anchor.yml": []byte("on: &a push\njobs: {}\n"),
+		".github/workflows/ok.yml":     []byte("on: push\njobs: {}\n"),
+		"README.md":                    []byte("x\n"),
+		"INGREDIENTS.md":               []byte("# w\n"),
+	})
+	if len(r.Workflows) != 1 || r.Workflows[0].Path != ".github/workflows/ok.yml" || r.Name != "w" || r.Ingredients != "# w\n" {
+		t.Fatalf("got name %q ingredients %q workflows %v", r.Name, r.Ingredients, r.Workflows)
+	}
+}

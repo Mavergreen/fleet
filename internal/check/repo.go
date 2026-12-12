@@ -88,18 +88,12 @@ func Load(dir string) (*Repo, []Finding, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		var n yaml.Node
-		if err := yaml.Unmarshal(b, &n); err != nil {
-			findings = append(findings, Finding{Rule: "workflow-parses", Path: rel, Line: errLine(err),
-				Msg: "the workflow does not parse: " + err.Error() + "; GitHub would reject it too"})
-			continue
-		}
-		if f, ok := refused(&n); ok {
-			f.Path = rel
+		w, f, ok := parseWorkflow(rel, b)
+		if !ok {
 			findings = append(findings, f)
 			continue
 		}
-		r.Workflows = append(r.Workflows, Workflow{Path: rel, Root: &n, Raw: b})
+		r.Workflows = append(r.Workflows, w)
 	}
 	if b, err := os.ReadFile(filepath.Join(abs, "INGREDIENTS.md")); err == nil {
 		r.Ingredients = string(b)
@@ -112,6 +106,40 @@ func Load(dir string) (*Repo, []Finding, error) {
 	}
 	r.Name = repoName(abs)
 	return r, findings, nil
+}
+
+// FromFiles is the Repo named name that files (path to contents) make, as the audit reads them from
+// GitHub: workflows under .github/workflows and INGREDIENTS.md. A workflow Load would refuse is left out.
+func FromFiles(name string, files map[string][]byte) *Repo {
+	r := &Repo{Name: name, Ingredients: string(files["INGREDIENTS.md"])}
+	var paths []string
+	for p := range files {
+		if isWorkflowName(p) {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		if w, _, ok := parseWorkflow(p, files[p]); ok {
+			r.Workflows = append(r.Workflows, w)
+		}
+	}
+	return r
+}
+
+// parseWorkflow parses b, the workflow at rel; ok is false, with the workflow-parses finding, when
+// it does not parse or uses what the readers refuse.
+func parseWorkflow(rel string, b []byte) (Workflow, Finding, bool) {
+	var n yaml.Node
+	if err := yaml.Unmarshal(b, &n); err != nil {
+		return Workflow{}, Finding{Rule: "workflow-parses", Path: rel, Line: errLine(err),
+			Msg: "the workflow does not parse: " + err.Error() + "; GitHub would reject it too"}, false
+	}
+	if f, ok := refused(&n); ok {
+		f.Path = rel
+		return Workflow{}, f, false
+	}
+	return Workflow{Path: rel, Root: &n, Raw: b}, Finding{}, true
 }
 
 var lineNo = regexp.MustCompile(`line (\d+)`)

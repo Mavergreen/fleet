@@ -29,6 +29,7 @@ func TestRuleDeviationUnused(t *testing.T) {
 	wantNone(t, "only some rules, this one among them", unused(Run(repo(t, map[string]string{"INGREDIENTS.md": dev, "build/x.sh": "true\n"}), []string{"apple-clang-declared", "deviation-unused"})))
 	wantNone(t, "two declarations cover one use", unused(Run(repo(t, map[string]string{
 		"INGREDIENTS.md": dev + "- apple-clang:build/*: a reason\n", "build/x.sh": "CC=/usr/bin/clang\n"}), nil)))
+	wantNone(t, "audit-only key", unused(Run(repo(t, map[string]string{"INGREDIENTS.md": versioned + "\n## Conformance deviations\n\n- unprotected-main: a reason\n"}), nil)))
 	wantNone(t, "shell-only key", unused(Run(repo(t, map[string]string{"INGREDIENTS.md": versioned + "\n## Conformance deviations\n\n- on-target: a reason\n"}), nil)))
 	wantNone(t, "one of the glob's keys", unused(Run(repo(t, map[string]string{
 		"INGREDIENTS.md": versioned + "\n## Conformance deviations\n\n- apple-clang:build/*: a reason\n",

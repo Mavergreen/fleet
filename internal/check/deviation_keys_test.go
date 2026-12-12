@@ -52,6 +52,7 @@ func keyCases() []keyCase {
 		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
 		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, "", nil, "is removed"},
 		{"unpinned", "build/b.sh", "fetches-pinned", fetchesPinned, map[string]string{"build/b.sh": "gh release download -R o/r\n"}, "", nil, ""},
+		{"unprotected-main", "widget", "required-checks-real", MainUnprotected, nil, "o/widget", nil, "main is not protected"},
 	}
 }
 

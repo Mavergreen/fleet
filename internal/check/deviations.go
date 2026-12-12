@@ -163,9 +163,9 @@ next:
 	return out
 }
 
-// shellAlsoConsults is every consulted key a shipyard script also reads to excuse something, so a
-// declaration may be used where deviation-unused cannot see; none does today.
-var shellAlsoConsults = map[string]bool{}
+// shellAlsoConsults is every consulted key a shipyard script or the audit also reads to excuse
+// something, so a declaration may be used where deviation-unused cannot see.
+var shellAlsoConsults = map[string]bool{"unprotected-main": true}
 
 // consultedKeys is every deviation check a Go rule consults through deviated or excused;
 // TestConsultedKeysMatchSources keeps it equal to the literals in the rules' sources.
@@ -173,6 +173,7 @@ var consultedKeys = []string{
 	"apple-clang", "artifact-conformance", "macos-runner", "macos-ungated", "msc-template", "packager",
 	"pkg-builder-library", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
 	"renovate-path", "rosetta", "sdk-names", "shipyard-cmake-only", "toolchain-names", "unpinned",
+	"unprotected-main",
 }
 
 // shellKeys is every deviation only a shipyard script or its artifact checker reads (the checker's

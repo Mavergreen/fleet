@@ -4,12 +4,14 @@ package audit
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"sort"
 
+	"github.com/Mavergreen/fleet/internal/check"
 	"github.com/Mavergreen/fleet/internal/ghapi"
 )
 
@@ -158,40 +160,40 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 	}
 	protPath := base + "/branches/main/protection"
 	err = c.Get(ctx, protPath, &prot)
-	var he *ghapi.HTTPError
 	switch {
 	case err == nil:
-		var runs struct {
-			CheckRuns []struct {
-				Name string `json:"name"`
-			} `json:"check_runs"`
+		required := append([]string{}, prot.RequiredStatusChecks.Contexts...)
+		for _, k := range prot.RequiredStatusChecks.Checks {
+			required = append(required, k.Context)
 		}
-		ok, err := get(base+"/commits/main/check-runs?per_page=100", &runs)
+		var uniq []string
+		seen := map[string]bool{}
+		for _, name := range required {
+			if !seen[name] {
+				seen[name] = true
+				uniq = append(uniq, name)
+			}
+		}
+		missing, ok, err := unproduced(ctx, c, repo, base, uniq, get, cannot)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			real := map[string]bool{}
-			for _, r := range runs.CheckRuns {
-				real[r.Name] = true
-			}
-			required := append([]string{}, prot.RequiredStatusChecks.Contexts...)
-			for _, k := range prot.RequiredStatusChecks.Checks {
-				required = append(required, k.Context)
-			}
-			seen := map[string]bool{}
-			for _, name := range required {
-				if seen[name] {
-					continue
-				}
-				seen[name] = true
-				if !real[name] {
-					fs = append(fs, Finding{repo, "required-checks-real", fmt.Sprintf("main requires %q, but no check run on main's head is named that; protection can never be satisfied", name)})
-				}
+			for _, name := range missing {
+				fs = append(fs, Finding{repo, "required-checks-real", fmt.Sprintf("main requires %q, but nothing produces it: no job a workflow on main runs on pull_request, and no check run or commit status on main's head or a recent pull request's head, is named that; protection can never be satisfied", name)})
 			}
 		}
-	case errors.As(err, &he) && he.Status == 404:
-		fs = append(fs, Finding{repo, "required-checks-real", "main is not protected"})
+	case notFound(err):
+		files := map[string][]byte{}
+		ok, err := readFile(ctx, c, base, "INGREDIENTS.md", files, cannot)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			for _, f := range check.MainUnprotected(check.FromFiles(repo, files)) {
+				fs = append(fs, Finding{repo, f.Rule, f.Msg})
+			}
+		}
 	case unverifiable(err):
 		fs = append(fs, Finding{repo, "cannot-verify", protPath + ": needs a token with admin on the repo"})
 	default:
@@ -210,6 +212,135 @@ func auditRepo(ctx context.Context, c ghapi.Client, org, repo string, want Expec
 		}
 	}
 	return fs, nil
+}
+
+type getter func(path string, out any) (bool, error)
+
+// unproduced is the contexts in required that nothing produces, read lazily, cheapest first: check
+// runs on main's head, jobs main's workflows run on pull_request, then commit statuses on main's head
+// and on the heads of the ten most recently updated pull requests. ok is false when an endpoint it
+// needed could not be verified.
+func unproduced(ctx context.Context, c ghapi.Client, repo, base string, required []string, get getter, cannot cannotFn) (missing []string, ok bool, err error) {
+	missing = required
+	drop := func(real map[string]bool) {
+		var left []string
+		for _, n := range missing {
+			if !real[n] {
+				left = append(left, n)
+			}
+		}
+		missing = left
+	}
+	var runs struct {
+		CheckRuns []struct {
+			Name string `json:"name"`
+		} `json:"check_runs"`
+	}
+	if ok, err := get(base+"/commits/main/check-runs?per_page=100", &runs); !ok || err != nil {
+		return nil, false, err
+	}
+	real := map[string]bool{}
+	for _, r := range runs.CheckRuns {
+		real[r.Name] = true
+	}
+	drop(real)
+	if len(missing) > 0 {
+		r, ok, err := workflows(ctx, c, repo, base, cannot)
+		if !ok || err != nil {
+			return nil, false, err
+		}
+		drop(r.ProducibleContexts())
+	}
+	statuses := func(ref string) (bool, error) {
+		var st struct {
+			Statuses []struct {
+				Context string `json:"context"`
+			} `json:"statuses"`
+		}
+		if ok, err := get(base+"/commits/"+ref+"/status?per_page=100", &st); !ok || err != nil {
+			return false, err
+		}
+		real := map[string]bool{}
+		for _, s := range st.Statuses {
+			real[s.Context] = true
+		}
+		drop(real)
+		return true, nil
+	}
+	if len(missing) > 0 {
+		if ok, err := statuses("main"); !ok || err != nil {
+			return nil, false, err
+		}
+	}
+	if len(missing) > 0 {
+		var pulls []struct {
+			Head struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+		}
+		if ok, err := get(base+"/pulls?state=all&sort=updated&direction=desc&per_page=10", &pulls); !ok || err != nil {
+			return nil, false, err
+		}
+		for _, p := range pulls {
+			if len(missing) == 0 {
+				break
+			}
+			if ok, err := statuses(p.Head.SHA); !ok || err != nil {
+				return nil, false, err
+			}
+		}
+	}
+	return missing, true, nil
+}
+
+type cannotFn func(path string, err error) (bool, error)
+
+// workflows is main's workflows, read through the contents API; a repo without .github/workflows has none.
+func workflows(ctx context.Context, c ghapi.Client, repo, base string, cannot cannotFn) (*check.Repo, bool, error) {
+	var list []struct {
+		Path string `json:"path"`
+		Type string `json:"type"`
+	}
+	files := map[string][]byte{}
+	dir := base + "/contents/.github/workflows?ref=main"
+	if err := c.Get(ctx, dir, &list); err != nil && !notFound(err) {
+		ok, err := cannot(dir, err)
+		return nil, ok, err
+	}
+	for _, e := range list {
+		if e.Type != "file" {
+			continue
+		}
+		if ok, err := readFile(ctx, c, base, e.Path, files, cannot); !ok || err != nil {
+			return nil, false, err
+		}
+	}
+	return check.FromFiles(repo, files), true, nil
+}
+
+// readFile reads the file at path on main into files; a missing file is left out.
+func readFile(ctx context.Context, c ghapi.Client, base, path string, files map[string][]byte, cannot cannotFn) (bool, error) {
+	var f struct {
+		Content string `json:"content"`
+	}
+	p := base + "/contents/" + path + "?ref=main"
+	if err := c.Get(ctx, p, &f); err != nil {
+		if notFound(err) {
+			return true, nil
+		}
+		return cannot(p, err)
+	}
+	b, err := base64.StdEncoding.DecodeString(f.Content)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", p, err)
+	}
+	files[path] = b
+	return true, nil
+}
+
+func notFound(err error) bool {
+	var he *ghapi.HTTPError
+	return errors.As(err, &he) && he.Status == 404
 }
 
 func has(xs []string, name string) bool {
