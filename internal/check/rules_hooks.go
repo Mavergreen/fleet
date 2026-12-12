@@ -1,0 +1,133 @@
+package check
+
+import (
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+type hook struct{ path, kind string }
+
+var (
+	hookFlag = regexp.MustCompile(`(^|[[:space:]])--(pre|post)install-hook(=|[[:space:]]+)("[^"]*"|'[^']*'|[^[:space:]"';|&)]+)`)
+	varRoot  = regexp.MustCompile("^\\$(\\{[A-Za-z_][A-Za-z0-9_]*\\}|[A-Za-z_][A-Za-z0-9_]*)/([^$`]+)$")
+)
+
+// hooks is every install hook the repo stages: each path its own scripts and workflows pass literally,
+// or under one leading variable, as --preinstall-hook or --postinstall-hook (repo-relative, else
+// relative to the passing script), and each tracked libexec/mavergreen/pre-uninstall.
+func (r *Repo) hooks() []hook {
+	seen := map[hook]bool{}
+	var out []hook
+	add := func(h hook) {
+		if !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
+	scan := func(dir string, lines []string) {
+		for _, l := range lines {
+			for _, m := range hookFlag.FindAllStringSubmatch(l, -1) {
+				if p := r.resolveHook(dir, strings.Trim(m[4], `"'`)); p != "" {
+					add(hook{p, m[2] + "install"})
+				}
+			}
+		}
+	}
+	for _, w := range r.Workflows {
+		var live []string
+		for _, l := range strings.Split(string(w.Raw), "\n") {
+			live = append(live, trailingRemark.ReplaceAllString(l, ""))
+		}
+		scan("", live)
+	}
+	for _, f := range outsideTests(r.sources("*.sh"), false) {
+		scan(path.Dir(f), r.liveLines(f, true))
+	}
+	for _, f := range outsideTests(r.Own(), false) {
+		if f == "libexec/mavergreen/pre-uninstall" || strings.HasSuffix(f, "/libexec/mavergreen/pre-uninstall") {
+			add(hook{f, "pre-uninstall"})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].path+" "+out[i].kind < out[j].path+" "+out[j].kind })
+	return out
+}
+
+func (r *Repo) resolveHook(dir, v string) string {
+	rest := v
+	if strings.ContainsAny(v, "$`") {
+		m := varRoot.FindStringSubmatch(v)
+		if m == nil {
+			return ""
+		}
+		rest = m[2]
+	}
+	for _, c := range []string{path.Clean(rest), path.Clean(path.Join(dir, rest))} {
+		if r.isTracked(c) {
+			return c
+		}
+	}
+	return ""
+}
+
+// hookFiles is every hook file's path, once.
+func hookFiles(r *Repo) []string {
+	var out []string
+	for _, h := range r.hooks() {
+		if len(out) == 0 || out[len(out)-1] != h.path {
+			out = append(out, h.path)
+		}
+	}
+	return out
+}
+
+var (
+	setErrexit = regexp.MustCompile(`(^|[;&|({[:space:]])set([[:space:]]+[-+][A-Za-z]+)*[[:space:]]+(-[A-Za-z]*e|-o[[:space:]]+errexit)`)
+	rootGuard  = `(\[|test)[[:space:]]+-z[[:space:]]+"?\$(ROOT|\{ROOT\})"?`
+	trailGuard = regexp.MustCompile(`^[[:space:]]*` + rootGuard + `[[:space:]]*\]?[[:space:]]*&&`)
+)
+
+// hookNoExit: a --preinstall-hook or --postinstall-hook holds no exit and no set -e, and does not end
+// on a [ -z "$ROOT" ] && guard, which is false on another volume.
+func hookNoExit(r *Repo) []Finding {
+	const msg = "a stage_product.sh hook runs in a subshell left of ||, so set -e is ignored and exit ends the generated script; drop it, end the hook with its verdict, and write the guard as if [ -z \"$ROOT\" ]; then …; fi"
+	var out []Finding
+	done := map[string]bool{}
+	for _, h := range r.hooks() {
+		if h.kind == "pre-uninstall" || done[h.path] {
+			continue
+		}
+		done[h.path] = true
+		lines := strings.Split(string(r.read(h.path)), "\n")
+		words, ok := commandWords(lines)
+		if !ok || len(words) == 0 {
+			continue
+		}
+		bad := map[int]bool{}
+		last := 0
+		for _, w := range words {
+			last = max(last, w.line)
+			switch w.word {
+			case "exit":
+				bad[w.line] = true
+			case "set":
+				bad[w.line] = bad[w.line] || setErrexit.MatchString(lines[w.line-1])
+			}
+		}
+		if l := lines[last-1]; trailGuard.MatchString(l) && !strings.Contains(l, "||") {
+			bad[last] = true
+		}
+		var at []int
+		for l, b := range bad {
+			if b {
+				at = append(at, l)
+			}
+		}
+		sort.Ints(at)
+		for _, l := range at {
+			out = append(out, Finding{Rule: "hook-no-exit", Path: h.path, Line: l, Msg: msg})
+		}
+	}
+	return out
+}

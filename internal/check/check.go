@@ -105,6 +105,7 @@ func Rules() []Rule {
 		{"required-gate-present", requiredGatePresent},
 		{"upstream-file-both-places", upstreamFileBothPlaces},
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
+		{"hook-no-exit", hookNoExit},
 	}
 }
 

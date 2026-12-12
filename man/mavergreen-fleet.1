@@ -197,6 +197,29 @@ not
 .Ql ^v? ) ,
 since shipyard builds the tag it links to from that text.
 .El
+.Pp
+Among its packaging rules:
+.Bl -tag -width Ds
+.It Ql hook-no-exit
+A file passed as
+.Fl -preinstall-hook
+or
+.Fl -postinstall-hook
+to
+.Pa stage_product.sh
+holds no
+.Ql exit
+and no
+.Ql set -e ,
+and does not end with
+.Ql \&[ -z \(dq$ROOT\(dq \&] && ... ,
+since the hook runs in a subshell left of
+.Ql || ,
+its last command's status is its verdict, and that line is false on another volume.
+A hook passed through a variable alone, such as
+.Ql \(dq$h\(dq ,
+is not read.
+.El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.
 .Ar dir
