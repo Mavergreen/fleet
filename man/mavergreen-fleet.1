@@ -193,6 +193,12 @@ in a
 step or in a tracked script outside
 .Pa tests/
 that a step names by its path, so the last release can be found by its state line.
+.It Ql repackage-with-decision
+A repo whose workflows call
+.Pa release-decision.sh
+has no
+.Pa .github/workflows/repackage-on-ingredient-bump.yml ,
+whose dispatch would start a second release of the state the push already publishes.
 .El
 .Pp
 Among its Renovate rules:

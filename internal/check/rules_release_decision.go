@@ -44,3 +44,25 @@ func releaseDecisionUsed(r *Repo) []Finding {
 	}
 	return out
 }
+
+const repackageWorkflow = ".github/workflows/repackage-on-ingredient-bump.yml"
+
+// repackageWithDecision: release-decision.sh publishes an ingredient bump from the push that lands it, so a
+// repackage-on-ingredient-bump.yml dispatch for the same bump races it for the same state.
+func repackageWithDecision(r *Repo) []Finding {
+	var repackage bool
+	decider := ""
+	for _, w := range r.Workflows {
+		if w.Path == repackageWorkflow {
+			repackage = true
+		} else if decider == "" && len(scriptCalls(get(w.Root, "jobs"), "release-decision.sh")) > 0 {
+			decider = w.Path
+		}
+	}
+	if !repackage || decider == "" {
+		return nil
+	}
+	return []Finding{r.grandfather(Finding{Rule: "repackage-with-decision", Path: repackageWorkflow, Line: 1,
+		Msg: decider + " decides with release-decision.sh, which publishes an ingredient bump from the push that lands it, so this workflow's dispatch for the same bump starts a second release of the same state; delete " + repackageWorkflow},
+		"repackage-with-decision", repackageWorkflow)}
+}

@@ -26,6 +26,7 @@ func TestNewRulesHonourGrandfathered(t *testing.T) {
 		{"upstream-file-both-places", upstreamFileBothPlaces, rel(linux + run("version.sh") + env + run("release-state.sh")), "upstream-file-both-places widget .github/workflows/release.yml"},
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast, rel(linux + run("sign_and_appcast.sh") + run("release-state-record.sh")), "state-recorded-before-appcast widget .github/workflows/release.yml"},
 		{"state-recorded", stateRecorded, rel(linux + run("release-decision.sh")), "state-recorded widget .github/workflows/release.yml"},
+		{"repackage-with-decision", repackageWithDecision, repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n" + linux + run("release-decision.sh"), ".github/workflows/repackage-on-ingredient-bump.yml": "on: push\njobs: {}\n"}), "repackage-with-decision widget .github/workflows/repackage-on-ingredient-bump.yml"},
 		{"renovate-extract-literal", renovateExtractLiteral, renovateRepo(t, extractMgr("github-releases", `^v?(?<version>.+)$`)), "renovate-extract-literal widget .github/renovate.json"},
 		{"hook-no-exit", hookNoExit, hookRepo(t, "postinstall", "#!/bin/sh\ncp a b || exit 1\n"), "hook-no-exit widget packaging/hook.sh"},
 		{"hook-root-guard", hookRootGuard, hookRepo(t, "postinstall", "#!/bin/sh\nlaunchctl load /Library/LaunchDaemons/x.plist\n"), "hook-root-guard widget packaging/hook.sh"},

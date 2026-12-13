@@ -98,6 +98,7 @@ func Rules() []Rule {
 		{"tests-not-enumerated", testsNotEnumerated},
 		{"signing-key-unexpanded", signingKeyUnexpanded},
 		{"release-decision-used", releaseDecisionUsed},
+		{"repackage-with-decision", repackageWithDecision},
 		{"apple-clang-declared", appleClangDeclared},
 		{"deviation-unused", deviationUnused},
 		{"linux-gate-runs-notes", linuxGateRunsNotes},

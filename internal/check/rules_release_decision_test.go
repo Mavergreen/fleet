@@ -39,3 +39,25 @@ func TestRuleReleaseDecisionUsed(t *testing.T) {
 		t.Errorf("other path grandfathered: want one error, got %v", fs)
 	}
 }
+
+func TestRuleRepackageWithDecision(t *testing.T) {
+	const decide = "on: push\njobs:\n  v:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product x --repo y\n"
+	const needed = "on: push\njobs:\n  v:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-needed.sh\" --digest x\n"
+	const repack = "on:\n  push:\n    paths: [ingredients/**]\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh workflow run release.yml\n"
+	fs := repackageWithDecision(repo(t, map[string]string{".github/workflows/release.yml": decide, repackageWorkflow: repack}))
+	wantFinding(t, "both", fs, "repackage-with-decision", ".github/workflows/release.yml decides with release-decision.sh, which publishes an ingredient bump from the push that lands it, so this workflow's dispatch for the same bump starts a second release of the same state; delete .github/workflows/repackage-on-ingredient-bump.yml")
+	if len(fs) != 1 || fs[0].Path != repackageWorkflow || fs[0].Line != 1 || fs[0].Warn {
+		t.Errorf("both: want one error at %s:1, got %v", repackageWorkflow, fs)
+	}
+	wantNone(t, "old decision keeps its repackage", repackageWithDecision(repo(t, map[string]string{".github/workflows/release.yml": needed, repackageWorkflow: repack})))
+	wantNone(t, "decision alone", repackageWithDecision(repo(t, map[string]string{".github/workflows/release.yml": decide})))
+	wantNone(t, "decision only in a comment", repackageWithDecision(repo(t, map[string]string{".github/workflows/release.yml": strings.Replace(decide, "- run: sh", "- run: |\n          # sh", 1), repackageWorkflow: repack})))
+	wantNone(t, "repackage alone", repackageWithDecision(repo(t, map[string]string{repackageWorkflow: repack})))
+	registered := false
+	for _, r := range Rules() {
+		registered = registered || r.Name == "repackage-with-decision"
+	}
+	if !registered {
+		t.Error("repackage-with-decision is not in Rules(), so check never runs it")
+	}
+}
