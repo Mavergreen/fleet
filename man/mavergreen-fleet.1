@@ -165,6 +165,14 @@ and uses
 .Ql Mavergreen/shipyard/.github/actions/required-gate@v1 ,
 so branch protection covers a job added later.
 It only warns, and does not fail the check, until the family has adopted the gate.
+.It Ql retry-covers-runner-loss
+Warning: a job calling shipyard's retry-release.yml whose
+.Ic if:
+does not run it when publish was skipped, or that passes no
+.Ic publish-result
+or
+.Ic publishing ,
+so a gate job cancelled for want of a runner is never retried.
 .It Ql upstream-file-both-places
 Once any step that runs
 .Pa version.sh ,
