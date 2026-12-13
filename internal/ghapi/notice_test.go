@@ -28,7 +28,15 @@ func (l *lockedBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l
 // A long primary-rate-limit wait says so, once per reset time, however many
 // requests are waiting for it.
 func TestLongBackoffNoticeOncePerReset(t *testing.T) {
-	reset := time.Now().Add(10 * time.Minute).Unix()
+	now := time.Now()
+	t.Run("now+10m", func(t *testing.T) { longBackoffNotice(t, now.Add(10*time.Minute).Unix()) })
+	// a reset at :59 ends the wait, a second later, in the next minute: the notice names that one
+	t.Run("reset at :59", func(t *testing.T) {
+		longBackoffNotice(t, now.Add(10*time.Minute).Truncate(time.Minute).Add(59*time.Second).Unix())
+	})
+}
+
+func longBackoffNotice(t *testing.T, reset int64) {
 	var hits sync.Map
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, again := hits.LoadOrStore(r.URL.Path, true); !again {
@@ -56,7 +64,7 @@ func TestLongBackoffNoticeOncePerReset(t *testing.T) {
 	}
 	wg.Wait()
 	got := notice.String()
-	hhmm := time.Unix(reset, 0).Format("15:04")
+	hhmm := time.Unix(reset+1, 0).Format("15:04")
 	re := regexp.MustCompile(`^rate limited; waiting (\d+)m until ` + hhmm + ` \(shared GitHub quota\)\n$`)
 	m := re.FindStringSubmatch(got)
 	if m == nil {
