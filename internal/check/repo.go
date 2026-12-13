@@ -46,6 +46,8 @@ type Repo struct {
 	fullRun bool
 	// unjudged holds each deviation check a rule skipped this run for want of its input.
 	unjudged map[string]bool
+	// gfUsed holds each conventions-grandfathered line that excused a finding this run.
+	gfUsed map[string]bool
 }
 
 var renovateNames = []string{"renovate.json", ".github/renovate.json", "renovate.json5", ".github/renovate.json5"}

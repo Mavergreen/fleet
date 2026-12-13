@@ -1,0 +1,1 @@
+Fleet's check now warns when a project's entry on the shared list of excused findings no longer excuses anything, so the entry can be removed.

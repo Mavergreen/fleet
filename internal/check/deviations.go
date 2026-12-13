@@ -81,9 +81,14 @@ func (r *Repo) grandfathered(check, key string) bool {
 	if r.Name == "" {
 		return false
 	}
+	noteAsked(check)
 	want := check + " " + r.Name + " " + key
 	for _, l := range r.Grandfathered {
 		if l == want {
+			if r.gfUsed == nil {
+				r.gfUsed = map[string]bool{}
+			}
+			r.gfUsed[l] = true
 			return true
 		}
 	}

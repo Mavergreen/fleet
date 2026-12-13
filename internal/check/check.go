@@ -110,6 +110,7 @@ func Rules() []Rule {
 		{"hook-no-exit", hookNoExit},
 		{"hook-root-guard", hookRootGuard},
 		{"no-handwritten-requires", noHandwrittenRequires},
+		{"grandfather-unused", grandfatherUnused},
 	}
 }
 
@@ -136,7 +137,7 @@ func run(r *Repo, rules []Rule, only []string) []Finding {
 	for _, n := range only {
 		want[n] = true
 	}
-	r.fullRun, r.used, r.unjudged = len(only) == 0, nil, nil
+	r.fullRun, r.used, r.unjudged, r.gfUsed = len(only) == 0, nil, nil, nil
 	var out []Finding
 	for _, rule := range rules {
 		if len(only) > 0 && !want[rule.Name] {

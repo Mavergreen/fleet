@@ -112,6 +112,17 @@ a
 line there excuses that key in the repo named by
 .Ev GITHUB_REPOSITORY ,
 else by origin's URL.
+In a full run,
+.Ql grandfather-unused
+warns of each such line for this repo that excused no finding, when only fleet reads its key: the
+finding was fixed, so the line goes.
+A key a shipyard script reads too
+.Pf ( Ql standalone ,
+.Ql modern-smoke ,
+.Ql cxxabi ,
+read by
+.Pa check-artifact-conformance.sh )
+is never reported.
 Exits 0 when clean, 1 with findings, 2 on a usage error or an unreadable
 .Ar dir .
 A workflow that does not parse, or uses a YAML anchor, alias, custom tag or repeated key, is a
