@@ -105,6 +105,7 @@ func Rules() []Rule {
 		{"checkout-full-history", checkoutFullHistory},
 		{"required-gate-present", requiredGatePresent},
 		{"retry-covers-runner-loss", retryCoversRunnerLoss},
+		{"retry-reconcile-input", retryReconcileInput},
 		{"upstream-file-both-places", upstreamFileBothPlaces},
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
 		{"state-recorded", stateRecorded},

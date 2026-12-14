@@ -173,6 +173,12 @@ does not run it when publish was skipped, or that passes no
 or
 .Ic publishing ,
 so a gate job cancelled for want of a runner is never retried.
+.It Ql retry-reconcile-input
+Warning: a workflow with a job calling shipyard's retry-release.yml that declares no
+.Ic workflow_dispatch
+input
+.Ic reconcile ,
+which the tag-race retry dispatches it with.
 .It Ql upstream-file-both-places
 Once any step that runs
 .Pa version.sh ,
