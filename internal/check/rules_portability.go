@@ -239,6 +239,9 @@ func shellPortability(r *Repo) []Finding {
 			if s.kind == "arith" {
 				what = "a (( )) command no status check reads"
 			}
+			if s.kind == "pipe" {
+				what = "a pipeline ending in a while, for, { }, if or case no status check reads"
+			}
 			out = append(out, Finding{Rule: rule, Path: res.file, Line: atoi(s.line), Msg: "uses an unchecked subshell, " + what + " -- a hazard on 10.9; " + fix})
 		}
 	}

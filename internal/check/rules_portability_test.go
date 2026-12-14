@@ -143,6 +143,39 @@ func TestRuleShellPortability(t *testing.T) {
 	}
 	wantNone(t, "this scan's own script", sp("scripts/check-shell-portability.sh", "w=$(mktemp -d)\n"))
 	wantFinding(t, "an unchecked subshell", sp("build/a.sh", "( cd x && make )\ntrue\n"), "shell-portability", "uses an unchecked subshell, a ( )")
+	// pipe-compound: measured on 10.9.5, `printf 'a\n' | while read -r x; do exit 1; done` under -e carries on
+	const pipeMsg = "uses an unchecked subshell, a pipeline ending in a while, for, { }, if or case"
+	wantFinding(t, "pipe-compound: while", sp("build/a.sh", "git log | while read -r a; do exit 1; done\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: brace", sp("build/a.sh", "ls | { read -r x; exit 1; }\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: for", sp("build/a.sh", "ls | for x in a; do return 1; done\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: if", sp("build/a.sh", "ls | if read -r x; then exit 2; fi\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: redirected", sp("build/a.sh", "ls | while read -r a; do exit 1; done > out\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: a one-line exiting function", sp("build/a.sh", "die() { echo \"$*\" >&2; exit 1; }\nls | while read -r a; do die x; done\ntrue\n"), "shell-portability", pipeMsg)
+	wantFinding(t, "pipe-compound: a function calling one that exits", sp("build/a.sh", "die() {\n  exit 1\n}\nrefuse() { die \"$1\"; }\nls | while read -r a; do\n  refuse x\ndone\ntrue\n"), "shell-portability", pipeMsg)
+	if fs := sp("build/a.sh", "true\nls | while read -r a; do\n  exit 1\ndone\ntrue\n"); len(fs) != 1 || fs[0].Line != 2 {
+		t.Errorf("pipe-compound: the finding is at the pipeline's line: %v", fs)
+	}
+	for _, ok := range []struct{ why, src string }{
+		{"a simple command ends it", "ls | grep -q x\ntrue\n"},
+		{"a function ends it", "f() { return 1; }\nls | f\ntrue\n"},
+		{"|| exit 1", "ls | while read -r a; do exit 1; done || exit 1\ntrue\n"},
+		{"$? on the next line", "ls | while read -r a; do exit 1; done\n[ $? -eq 0 ] || exit 1\n"},
+		{"a condition", "if ls | while read -r a; do exit 1; done; then :; fi\n"},
+		{"the script's last command", "ls | while read -r a; do exit 1; done\n"},
+		{"no pipe", "while read -r a; do exit 1; done < f\ntrue\n"},
+		{"a loop that only prints", "ls | while read -r a; do echo \"$a\"; done\ntrue\n"},
+		{"a function that does not exit", "say() { echo \"$1\"; }\nls | while read -r a; do say x; done\ntrue\n"},
+		{"a predicate that returns", "ok() { [ -n \"$1\" ] || return 1; }\nls | while read -r a; do ok \"$a\" && echo $a; done\ntrue\n"},
+		{"exit only in an awk program", "ls | while read -r a; do\n  awk '/x/ { print; exit }\n    END { exit !f }' \"$a\"\ndone\ntrue\n"},
+		{"exit only in a comment", "ls | while read -r a; do\n  # exit 1 would not stop it\n  echo $a\ndone\ntrue\n"},
+		{"a compound command first", "while read -r a; do echo $a; done < f | sort\ntrue\n"},
+		{"portability-ok", "ls | while read -r a; do exit 1; done # portability-ok: a fixture\ntrue\n"},
+	} {
+		wantNone(t, "pipe-compound: "+ok.why, sp("build/a.sh", ok.src))
+	}
+	if fs := sp("build/a.sh", "ls | ( exit 1 )\ntrue\n"); len(fs) != 1 || !strings.Contains(fs[0].Msg, "a ( )") {
+		t.Errorf("pipe-compound: a ( ) ending a pipeline is one unchecked subshell, not two findings: %v", fs)
+	}
 	wantFinding(t, "a guest step", sp(".github/workflows/vm.yml", "on: push\njobs:\n  vm:\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n        with:\n          run: w=$(mktemp -d)\n"), "shell-portability", "mktemp with no template")
 	wantNone(t, "a step off the guest", sp(".github/workflows/l.yml", "on: push\njobs:\n  l:\n    steps:\n      - run: w=$(mktemp -d)\n"))
 	wantNone(t, "a .md", sp("a.md", "w=$(mktemp -d)\n"))

@@ -1,0 +1,1 @@
+The portability check now catches a loop fed by a pipe that tries to stop the script, which Mac OS X 10.9 lets carry on.

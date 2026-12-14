@@ -27,6 +27,8 @@ type ssNode struct {
 	anc, line, cline int
 	ign, ok, ig, fb  bool
 	tailof           int
+	pipeTail         bool
+	from, to         int
 }
 
 type ssParser struct {
@@ -100,9 +102,15 @@ func parseUnit(u shellUnit) unitResult {
 	if t != 0 {
 		p.nodes[t].tailof = -1
 	}
+	exiting := exitingFunctions(u.raw)
 	for i := 1; i < len(p.nodes); i++ {
 		k := p.nodes[i].kind
-		if k != "subshell" && k != "arith" {
+		if p.nodes[i].pipeTail {
+			if !stops(awkSubstr(p.S, p.nodes[i].from, p.nodes[i].to-p.nodes[i].from), exiting) {
+				continue
+			}
+			k = "pipe"
+		} else if k != "subshell" && k != "arith" {
 			continue
 		}
 		if !p.masked(i) || p.exempt(p.nodes[i].line) || p.exempt(p.nodes[i].cline) {
@@ -708,9 +716,13 @@ func (p *ssParser) parsePipeline() int {
 	if neg {
 		p.cign = true
 	}
-	t := 0
+	t, n, from := 0, 0, 0
 	for {
+		p.nextToken()
+		from = p.TS
+		p.unget()
 		t = p.parseCommand()
+		n++
 		if p.abort {
 			break
 		}
@@ -726,6 +738,15 @@ func (p *ssParser) parsePipeline() int {
 		break
 	}
 	p.cign = si
+	// spec: rules_portability_test.go "pipe-compound" -- 10.9's sh (bash 3.2.53) does not stop under -e when a
+	//       pipeline's last command is a compound one (while, until, for, { }, if, case) that fails; a simple
+	//       command or a function there does stop it. A ( ) there is already an unchecked subshell.
+	if n > 1 && t != 0 {
+		switch p.nodes[t].kind {
+		case "loop", "brace", "if", "case":
+			p.nodes[t].pipeTail, p.nodes[t].from, p.nodes[t].to = true, from, p.P
+		}
+	}
 	if neg && t != 0 {
 		p.nodes[t].ok, p.nodes[t].ig = true, true
 	}
@@ -1062,4 +1083,63 @@ func commandsAndIfs(raw []string) (hits []commandHit, ifs []ifBlock, ok bool) {
 		}
 	}
 	return hits, ifs, !p.abort
+}
+
+var (
+	exitWord = regexp.MustCompile(`(^|[;&|{( \t])(exit|return)([ \t;)}]|$)`)
+	exitOnly = regexp.MustCompile(`(^|[;&|{( \t])exit([ \t;)}]|$)`)
+	fnDef    = regexp.MustCompile(`^[ \t]*(function[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([ \t]*\)`)
+	fnEnd    = regexp.MustCompile(`^[ \t]*}[ \t]*$`)
+	callWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+	squoted  = regexp.MustCompile(`'[^']*'`)
+)
+
+// stops is whether text runs exit or return, or calls a function in exiting:
+// what a pipeline's compound tail means to stop the script with, and on 10.9 does not. A function that only
+// returns is a predicate, not a stop.
+func stops(text string, exiting map[string]bool) bool { return stopsIn(text, exiting, exitWord) }
+
+func stopsIn(text string, exiting map[string]bool, word *regexp.Regexp) bool {
+	for _, l := range strings.Split(squoted.ReplaceAllString(text, "''"), "\n") {
+		if commentOnly.MatchString(l) {
+			continue
+		}
+		if word.MatchString(l) {
+			return true
+		}
+		for _, w := range callWord.FindAllString(l, -1) {
+			if exiting[w] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// exitingFunctions names the functions a unit defines whose body exits, or calls one that does.
+func exitingFunctions(raw []string) map[string]bool {
+	bodies := map[string]string{}
+	for i := 0; i < len(raw); i++ {
+		m := fnDef.FindStringSubmatch(raw[i])
+		if m == nil {
+			continue
+		}
+		b := raw[i][len(m[0]):]
+		if !strings.Contains(b, "}") || strings.Count(b, "{") > strings.Count(b, "}") {
+			for i++; i < len(raw) && !fnEnd.MatchString(raw[i]); i++ {
+				b += "\n" + raw[i]
+			}
+		}
+		bodies[m[2]] = b
+	}
+	ex := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for n, b := range bodies {
+			if !ex[n] && stopsIn(b, ex, exitOnly) {
+				ex[n], changed = true, true
+			}
+		}
+	}
+	return ex
 }
