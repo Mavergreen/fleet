@@ -59,6 +59,7 @@ func Rules() []Rule {
 		{"macos-needs-linux-first", macosNeedsLinuxFirst},
 		{"macos-job-shape", macosJobShape},
 		{"job-names", jobNames},
+		{"trust-line", trustLine},
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
 		{"decision-token", decisionToken},

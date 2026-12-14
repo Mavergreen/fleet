@@ -34,7 +34,7 @@ no Sparkle updater and no feed, and signs nothing, so there is no `scan-for-key.
 
 ## Trust
 
-- trust: deviates: arm64 and Linux slices use upstream Go 1.27 trust (QUEUE NEW)
+- trust: deviates: QUEUE 286: arm64 and Linux slices use upstream Go 1.27 trust
 
 ## Conformance deviations
 

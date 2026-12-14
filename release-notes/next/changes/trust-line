@@ -1,0 +1,1 @@
+Each product says, in one checked line, how it trusts certificates: through the family's trust files, the system's verifier, a tracked exception, or not at all.

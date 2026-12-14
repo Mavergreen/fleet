@@ -178,6 +178,23 @@ and
 Declare an exception as
 .Ql job-name:<file>:<job>
 with its reason.
+.It Ql trust-line
+.Pa INGREDIENTS.md Ns 's
+.Ql ## Trust
+has exactly one
+.Ql - trust:
+line saying how the product meets ca-certs' consumer contract:
+.Ql mavergreen-trust <formats>: <test>
+(formats 1, 2 or 1 and 2; the test a tracked file),
+.Ql system-verifier: <reason>
+(validates only through Security.framework),
+.Ql deviates: QUEUE <n>: <reason>
+or
+.Ql none: <reason> ;
+.Ql compiler
+is ca-certs alone, and
+.Ql keychain-union
+is refused as legacy.
 .It Ql checkout-full-history
 A job that runs
 .Pa version.sh ,
