@@ -42,6 +42,7 @@ var grandfatherKeys = map[string]grandfatherKey{
 	"unchecked-subshell":            {rule: "shell-portability"},
 	"upstream-file-both-places":     {rule: "upstream-file-both-places"},
 	"upstream-literal":              {rule: "upstream-version-not-hardcoded"},
+	"vm-hand-list":                  {rule: "vm-installs-closure"},
 }
 
 var (

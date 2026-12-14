@@ -320,6 +320,21 @@ names no other product's
 to
 .Pa stage_product.sh
 says what it needs, since hand-written checks drifted.
+.It Ql vm-installs-closure
+A step that runs in the 10.9 guest
+.Pq Ql Mavergreen/mavericks-vm
+installs no other registered product's pkg from a hand-written list: a pkg's preinstall refuses a require
+that is absent, so the list breaks when that product gains one.
+The runner fetches the closure with
+.Ql install-products.sh --fetch-to deps
+and the guest runs
+.Pa deps/install.sh ,
+which installs it in order.
+A pkg is a product's when its file name, less a
+.Ql mavericks-
+prefix, or else its nearest directory, starts with a short name, repo or identifier part in shipyard's
+.Pa product-names ;
+the run's own products, and pkgs no product names, are not judged.
 .El
 .It Cm drift Fl -clones Ar dir Op Fl -shipyard Ar dir
 Finds where family repos do the same job differently, or duplicate each other, offline.

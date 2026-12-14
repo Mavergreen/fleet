@@ -112,6 +112,7 @@ func Rules() []Rule {
 		{"hook-no-exit", hookNoExit},
 		{"hook-root-guard", hookRootGuard},
 		{"no-handwritten-requires", noHandwrittenRequires},
+		{"vm-installs-closure", vmInstallsClosure},
 		{"grandfather-unused", grandfatherUnused},
 	}
 }
