@@ -135,6 +135,21 @@ Among its workflow rules:
 In a release workflow, each macOS job needs, directly or through other jobs, a Linux job that runs
 .Pa release-notes.sh ,
 so a refused sentence fails before a macOS runner starts.
+.It Ql macos-job-shape
+Each job on a macos-* or xcode-* runner has a literal
+.Ql timeout-minutes
+of 35 or less, and outside a workflow that publishes it runs only by hand, on a push or pull
+request filtered by
+.Ql paths: ,
+or behind an
+.Ql if:
+that holds only for
+.Ql workflow_dispatch .
+Declare an exception as
+.Ql macos-long:<file>:<job>
+or
+.Ql macos-unscoped:<file>:<job>
+with its reason.
 .It Ql checkout-full-history
 A job that runs
 .Pa version.sh ,

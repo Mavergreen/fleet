@@ -1,0 +1,1 @@
+Fleet's check now requires that a test job on a Mac finishes within 35 minutes and runs only when it must.
