@@ -166,6 +166,7 @@ func TestRuleShellPortability(t *testing.T) {
 		{"a loop that only prints", "ls | while read -r a; do echo \"$a\"; done\ntrue\n"},
 		{"a function that does not exit", "say() { echo \"$1\"; }\nls | while read -r a; do say x; done\ntrue\n"},
 		{"a predicate that returns", "ok() { [ -n \"$1\" ] || return 1; }\nls | while read -r a; do ok \"$a\" && echo $a; done\ntrue\n"},
+		{"an exiting function's name inside a word or a string", "compile() { exit 1; }\nls | while read -r a; do\n  echo \"compile-onbox: $a\" >&2; compile-onbox x\ndone\ntrue\n"},
 		{"exit only in an awk program", "ls | while read -r a; do\n  awk '/x/ { print; exit }\n    END { exit !f }' \"$a\"\ndone\ntrue\n"},
 		{"exit only in a comment", "ls | while read -r a; do\n  # exit 1 would not stop it\n  echo $a\ndone\ntrue\n"},
 		{"a compound command first", "while read -r a; do echo $a; done < f | sort\ntrue\n"},

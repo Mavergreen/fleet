@@ -1090,8 +1090,9 @@ var (
 	exitOnly = regexp.MustCompile(`(^|[;&|{( \t])exit([ \t;)}]|$)`)
 	fnDef    = regexp.MustCompile(`^[ \t]*(function[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([ \t]*\)`)
 	fnEnd    = regexp.MustCompile(`^[ \t]*}[ \t]*$`)
-	callWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+	callWord = regexp.MustCompile(`(?:^|[ \t;&|({!])([A-Za-z_][A-Za-z0-9_]*)(?:[ \t;)}]|$)`)
 	squoted  = regexp.MustCompile(`'[^']*'`)
+	dquoted  = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 )
 
 // stops is whether text runs exit or return, or calls a function in exiting:
@@ -1100,15 +1101,15 @@ var (
 func stops(text string, exiting map[string]bool) bool { return stopsIn(text, exiting, exitWord) }
 
 func stopsIn(text string, exiting map[string]bool, word *regexp.Regexp) bool {
-	for _, l := range strings.Split(squoted.ReplaceAllString(text, "''"), "\n") {
+	for _, l := range strings.Split(dquoted.ReplaceAllString(squoted.ReplaceAllString(text, "''"), `""`), "\n") {
 		if commentOnly.MatchString(l) {
 			continue
 		}
 		if word.MatchString(l) {
 			return true
 		}
-		for _, w := range callWord.FindAllString(l, -1) {
-			if exiting[w] {
+		for _, m := range callWord.FindAllStringSubmatch(strings.ReplaceAll(l, " ", "  "), -1) {
+			if exiting[m[1]] {
 				return true
 			}
 		}
