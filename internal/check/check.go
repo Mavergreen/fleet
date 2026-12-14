@@ -58,6 +58,7 @@ func Rules() []Rule {
 		{"macos-runner-declared", macosRunnerDeclared},
 		{"macos-needs-linux-first", macosNeedsLinuxFirst},
 		{"macos-job-shape", macosJobShape},
+		{"job-names", jobNames},
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
 		{"decision-token", decisionToken},

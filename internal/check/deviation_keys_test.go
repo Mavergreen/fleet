@@ -37,6 +37,7 @@ func keyCases() []keyCase {
 		{"artifact-conformance", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, "", nil, "check-artifact-conformance.sh"},
 		{"macos-long", "w.yml:mac", "macos-job-shape", macosJobShape, macWf("workflow_dispatch", "    runs-on: macos-26\n    timeout-minutes: 60\n"), "", nil, ""},
 		{"macos-unscoped", "w.yml:mac", "macos-job-shape", macosJobShape, macWf("push", "    runs-on: macos-26\n    timeout-minutes: 30\n"), "", nil, ""},
+		{"job-name", "w.yml:vm-test", "job-names", jobNames, namedJob("vm-test", jnVM), "", nil, ""},
 		{"macos-runner", "ci.yml:t", "macos-runner-declared", macosRunnerDeclared, map[string]string{".github/workflows/ci.yml": mac}, "", nil, ""},
 		{"macos-ungated", "release.yml:modern-smoke", "macos-job-gated", macosJobGated, map[string]string{".github/workflows/release.yml": ungated}, "", nil, ""},
 		{"msc-template", "build/msc.sh", "msc-canonical", mscCanonical, map[string]string{"build/msc.sh": "#!/bin/sh\n"}, "", map[string]string{"templates/msc.sh": "#!/bin/sh\nexport SHIPYARD_SCRIPTS\n"}, "is not shipyard's canonical msc.sh"},

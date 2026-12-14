@@ -183,7 +183,7 @@ var shellAlsoConsults = map[string]bool{"unprotected-main": true}
 // consultedKeys is every deviation check a Go rule consults through deviated or excused;
 // TestConsultedKeysMatchSources keeps it equal to the literals in the rules' sources.
 var consultedKeys = []string{
-	"apple-clang", "artifact-conformance", "macos-long", "macos-runner", "macos-unscoped", "macos-ungated", "msc-template", "packager",
+	"apple-clang", "artifact-conformance", "job-name", "macos-long", "macos-runner", "macos-unscoped", "macos-ungated", "msc-template", "packager",
 	"pkg-builder-library", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
 	"renovate-path", "rosetta", "sdk-names", "shipyard-cmake-only", "toolchain-names", "unpinned",
 	"unprotected-main",

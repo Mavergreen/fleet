@@ -24,6 +24,7 @@ var grandfatherKeys = map[string]grandfatherKey{
 	"deviations-valid":              {rule: "deviations-valid"},
 	"hook-no-exit":                  {rule: "hook-no-exit"},
 	"hook-root-guard":               {rule: "hook-root-guard"},
+	"job-name":                      {rule: "job-names"},
 	"linux-gate":                    {rule: "macos-needs-linux-first"},
 	"linux-gate-runs-notes":         {rule: "linux-gate-runs-notes"},
 	"macos-long":                    {rule: "macos-job-shape"},

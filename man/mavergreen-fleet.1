@@ -150,6 +150,34 @@ Declare an exception as
 or
 .Ql macos-unscoped:<file>:<job>
 with its reason.
+.It Ql job-names
+A job of a standard kind has the family's name for it: a job that runs the 10.9 guest is
+.Ql on-mavericks ,
+or
+.Ql on-mavericks-<qualifier>
+for a second; a job on a macOS runner that installs a pkg is
+.Ql modern-smoke ;
+and the retired names
+.Ql ver ,
+.Ql version ,
+.Ql test ,
+.Ql native-tests ,
+.Ql linux ,
+.Ql vm-test ,
+.Ql on-target ,
+.Ql guest ,
+.Ql on-linux-mavericks
+and
+.Ql on-macos
+give way to
+.Ql version-check ,
+.Ql tests ,
+.Ql on-mavericks
+and
+.Ql on-macos-intel .
+Declare an exception as
+.Ql job-name:<file>:<job>
+with its reason.
 .It Ql checkout-full-history
 A job that runs
 .Pa version.sh ,
