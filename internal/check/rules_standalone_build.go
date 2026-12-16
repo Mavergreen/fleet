@@ -20,25 +20,8 @@ func standaloneBuild(r *Repo) []Finding {
 	if !strings.Contains(r.Ingredients, "- standalone-build:") || !regular("INGREDIENTS.md") {
 		return nil
 	}
-	declared, section, comment := false, false, false
-	fence := ""
-	for i, raw := range strings.Split(r.Ingredients, "\n") {
-		line := strings.TrimRight(raw, " \t\r")
-		trimmed := strings.TrimLeft(line, " ")
-		if comment || (fence == "" && strings.HasPrefix(trimmed, "<!--")) {
-			comment = !strings.Contains(trimmed, "-->")
-			continue
-		}
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
-				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
-			continue
-		}
+	declared, section := false, false
+	for i, line := range buildMarkdownLines(r.Ingredients, false) {
 		if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "# ") {
 			section = line == "## Contributor build"
 		}
@@ -88,15 +71,56 @@ func makeTargets(body string) bool {
 	return test && clean
 }
 
-func makeCommands(body string) bool {
-	for _, command := range []string{"make", "make test", "make clean"} {
-		if strings.Contains(body, "`"+command+"`") {
+// Preserve line numbers and skip HTML comments. Fenced code can show commands
+// in a guide, but an example declaration in a fence never opts a product in.
+func buildMarkdownLines(body string, keepCode bool) []string {
+	lines := strings.Split(body, "\n")
+	fence := ""
+	comment := false
+	for i, raw := range lines {
+		line := strings.TrimRight(raw, " \t\r")
+		trimmed := strings.TrimLeft(line, " ")
+		lines[i] = ""
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			} else if keepCode {
+				lines[i] = line
+			}
 			continue
 		}
+		if !comment && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")) {
+			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
+			continue
+		}
+		var visible strings.Builder
+		for {
+			if comment {
+				var closed bool
+				_, line, closed = strings.Cut(line, "-->")
+				if !closed {
+					break
+				}
+			}
+			var before string
+			before, line, comment = strings.Cut(line, "<!--")
+			visible.WriteString(before)
+			if !comment {
+				break
+			}
+		}
+		lines[i] = strings.TrimRight(visible.String(), " \t")
+	}
+	return lines
+}
+
+func makeCommands(body string) bool {
+	lines := buildMarkdownLines(body, true)
+	for _, command := range []string{"make", "make test", "make clean"} {
 		found := false
-		for line := range strings.SplitSeq(body, "\n") {
+		for _, line := range lines {
 			cmd, _, _ := strings.Cut(line, "#")
-			if strings.TrimPrefix(strings.TrimSpace(cmd), "$ ") == command {
+			if strings.Contains(line, "`"+command+"`") || strings.TrimPrefix(strings.TrimSpace(cmd), "$ ") == command {
 				found = true
 				break
 			}

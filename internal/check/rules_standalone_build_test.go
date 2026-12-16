@@ -19,6 +19,7 @@ func TestRuleStandaloneBuild(t *testing.T) {
 		"```md\n" + contributorBuild + "```\n",
 		"  ~~~md\n" + contributorBuild + "~~~\n",
 		"<!--\n" + contributorBuild + "-->\n",
+		"Example <!--\n" + contributorBuild + "-->\n",
 	} {
 		wantNone(t, "no declaration", check(map[string]string{"INGREDIENTS.md": text}))
 	}
@@ -45,8 +46,13 @@ func TestRuleStandaloneBuild(t *testing.T) {
 	}
 	files["Makefile"] = makeGoals
 	wantNone(t, "inline commands", check(files))
+	files["README.md"] = "<!-- note -->" + makeGuide + "<!-- old notes -->"
+	wantNone(t, "visible commands between comments", check(files))
 	for _, bad := range []string{
 		"`make test` and `make clean`", "make\nmake testing\nmake clean\n", "`make` `make test` `cmake clean`",
+		"Example <!-- " + makeGuide + "-->",
+		"<!--\nmake\nmake test\nmake clean\n-->",
+		"`make` and `make test` <!-- `make clean` -->",
 	} {
 		files["README.md"] = bad
 		wantFinding(t, bad, check(files), "standalone-build", "README.md")
