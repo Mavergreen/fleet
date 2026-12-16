@@ -178,6 +178,33 @@ and
 Declare an exception as
 .Ql job-name:<file>:<job>
 with its reason.
+.It Ql standalone-build
+A repository opts in by placing
+.Ql - standalone-build: make
+once under
+.Ql ## Contributor build
+in
+.Pa INGREDIENTS.md .
+The rule skips repositories without this declaration.
+Commit a root
+.Pa Makefile
+with literal
+.Cm test
+and
+.Cm clean
+targets.
+Document
+.Ql make ,
+.Ql make test
+and
+.Ql make clean
+as inline code or separate command lines in either
+.Pa README.md
+or
+.Pa DEVELOPING.md
+at the root.
+Fleet reads tracked files and never runs make.
+Use the product's tests to verify what each command does.
 .It Ql trust-line
 .Pa INGREDIENTS.md Ns 's
 .Ql ## Trust

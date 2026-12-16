@@ -1,0 +1,1 @@
+Fleet can now check that a project offering a standalone build includes its Makefile and tells contributors how to build, test and clean.

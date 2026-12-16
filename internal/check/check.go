@@ -43,6 +43,7 @@ func Rules() []Rule {
 		{"ingredients-sections", ingredientsSections},
 		{"ingredient-rows-tracked", ingredientRowsTracked},
 		{"versioning-declared", versioningDeclared},
+		{"standalone-build", standaloneBuild},
 		{"no-committed-version", noCommittedVersion},
 		{"upstream-version-source", upstreamVersionSource},
 		{"no-lines-dir", noLinesDir},
