@@ -1,0 +1,1 @@
+Fleet's check now warns when a pull request's version check only warns about missing release notes instead of failing when merging would publish.

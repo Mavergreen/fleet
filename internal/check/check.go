@@ -63,6 +63,7 @@ func Rules() []Rule {
 		{"trust-line", trustLine},
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
+		{"version-check-if-merged", versionCheckIfMerged},
 		{"decision-token", decisionToken},
 		{"signing-scanned", signingScanned},
 		{"notes-shared", notesShared},
