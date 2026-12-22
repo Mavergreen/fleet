@@ -99,15 +99,23 @@ func runCheck(_ context.Context, e Env, args []string, asJSON bool) int {
 			fmt.Fprintln(e.Stdout, f)
 		}
 	}
-	for _, f := range fs {
-		if !f.Warn {
-			return 1
-		}
+	if failing(fs) {
+		return 1
 	}
 	if !asJSON {
 		fmt.Fprintf(e.Stdout, "check: ok (%d workflows)\n", len(r.Workflows))
 	}
 	return 0
+}
+
+// failing: a finding fails the check unless it is a warning or an info line.
+func failing(fs []check.Finding) bool {
+	for _, f := range fs {
+		if !f.Warn && !f.Info {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(xs []string, x string) bool {

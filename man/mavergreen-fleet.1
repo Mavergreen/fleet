@@ -328,6 +328,15 @@ that runs
 with no
 .Ql pull_request
 trigger at all, so nothing checks the merge.
+.It Ql retry-release-called
+A warning, for now: a
+.Pa release.yml
+whose publish waits on a job that runs on macOS, and no job of which calls
+.Pa retry-release.yml ,
+so a run whose macOS job never gets a runner publishes nothing and nothing retries it.
+A runs-on expression counts as macOS when one of its literals names it; one with no literal at all is an
+.Ql info:
+line, which never fails the check.
 A repo named in shipyard's conventions-grandfathered stays a warning when the rule becomes an error.
 .El
 .Pp

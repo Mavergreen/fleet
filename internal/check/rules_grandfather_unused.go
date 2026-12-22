@@ -38,6 +38,7 @@ var grandfatherKeys = map[string]grandfatherKey{
 	"release-decision":              {rule: "release-decision-used"},
 	"renovate-extract-literal":      {rule: "renovate-extract-literal"},
 	"repackage-with-decision":       {rule: "repackage-with-decision"},
+	"retry-release-called":          {rule: "retry-release-called"},
 	"sdk-names":                     {rule: "sdk-names"},
 	"standalone":                    {shipyard: "check-artifact-conformance.sh"},
 	"state-recorded":                {rule: "state-recorded"},

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"github.com/Mavergreen/fleet/internal/check"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,5 +173,15 @@ func TestCheckWarningExitsZero(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "notes-shipped: warning: ") || !strings.Contains(out.String(), "check: ok") {
 		t.Errorf("want the warning and ok, got:\n%s", out)
+	}
+}
+
+// An info line, like a warning, is printed and leaves the exit code alone; an error fails.
+func TestCheckInfoDoesNotFail(t *testing.T) {
+	if failing([]check.Finding{{Rule: "r", Info: true}, {Rule: "r", Warn: true}}) {
+		t.Error("an info line or a warning failed the check")
+	}
+	if !failing([]check.Finding{{Rule: "r", Info: true}, {Rule: "r"}}) {
+		t.Error("an error beside an info line did not fail the check")
 	}
 }

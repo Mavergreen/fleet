@@ -14,12 +14,16 @@ type Finding struct {
 	Msg  string `json:"msg"`
 	// Warn marks a finding that is reported but never fails the check.
 	Warn bool `json:"warning,omitempty"`
+	// Info marks a line that says what a check could not judge; it never fails the check.
+	Info bool `json:"info,omitempty"`
 }
 
 func (f Finding) String() string {
 	msg := f.Msg
 	if f.Warn {
 		msg = "warning: " + msg
+	} else if f.Info {
+		msg = "info: " + msg
 	}
 	if f.Line > 0 {
 		return fmt.Sprintf("%s:%d: %s: %s", f.Path, f.Line, f.Rule, msg)
@@ -64,6 +68,7 @@ func Rules() []Rule {
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
 		{"version-check-if-merged", versionCheckIfMerged},
+		{"retry-release-called", retryReleaseCalled},
 		{"decision-token", decisionToken},
 		{"signing-scanned", signingScanned},
 		{"notes-shared", notesShared},
