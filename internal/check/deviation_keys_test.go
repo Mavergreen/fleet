@@ -55,6 +55,7 @@ func keyCases() []keyCase {
 		{"publish-needs-on-pr", "accept", "publish-needs-on-pr", publishNeedsOnPR, map[string]string{".github/workflows/release.yml": "on:\n  pull_request:\n    branches: [main]\njobs:\n  accept:\n    if: needs.v.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n  publish:\n    needs: [accept]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"}, "", nil, "runs only when this run publishes"},
 		{"on-host", "linux-x86_64", "on-host-acceptance", onHostAcceptance, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: tar -czf dist/w-1-linux-x86_64.tar.gz opt\n"}, "", map[string]string{"product-names": "other dev.mavergreen.other other\n"}, "has no on-host job"},
 		{"shared-launcher-template", "install.sh", "shared-launcher-canonical", sharedLauncherCanonical, map[string]string{"install.sh": "#!/bin/sh\nshared_launcher() {\n  echo mine\n}\n"}, "", map[string]string{"templates/shared-launcher.sh": slTemplate}, "defines shared_launcher with no shipyard template region"},
+		{"skipped-need", "collect.smoke", "skipped-need-gated", skippedNeedGated, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n  smoke:\n    if: needs.v.outputs.publish == 'yes'\n    runs-on: macos-26\n  collect:\n    needs: [smoke]\n    if: needs.smoke.result == 'skipped'\n    runs-on: ubuntu-latest\n  publish:\n    needs: [collect]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"}, "", nil, "accepts needs.smoke.result == 'skipped'"},
 		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
 		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, "", nil, "is removed"},
 		{"unpinned", "build/b.sh", "fetches-pinned", fetchesPinned, map[string]string{"build/b.sh": "gh release download -R o/r\n"}, "", nil, ""},
@@ -64,7 +65,7 @@ func keyCases() []keyCase {
 
 // warnFirst is the rules whose every finding is a warning until they become errors: their warnings
 // are what a key excuses.
-var warnFirst = map[string]bool{"publish-needs-on-pr": true}
+var warnFirst = map[string]bool{"publish-needs-on-pr": true, "skipped-need-gated": true}
 
 func hardFindings(fs []Finding, rule string) []Finding {
 	var out []Finding

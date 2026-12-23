@@ -1,0 +1,1 @@
+A job that passes on a skipped need now warns unless the skip is keyed on that need's own condition, so a failed dependency can't pass unnoticed.

@@ -374,6 +374,29 @@ It warns until it becomes an error.
 .Ql - publish-needs-on-pr:<job>: <reason>
 excuses one job, and shipyard's conventions-grandfathered key is
 .Ql publish-needs-on-pr .
+.It Ql skipped-need-gated
+A job that a
+.Pa release.yml
+publish job needs, or a publish job, whose
+.Ql if:
+passes on
+.Ql needs.N.result == 'skipped'
+where N's own
+.Ql if:
+would have run N.
+The allowance is what the skip is and-ed with; it and N's
+.Ql if:
+are tried together over the outputs they compare, one value per output at a time, and a run where both
+hold is one where N was skipped because a job it needs did not succeed.
+Key the allowance on N's own gate:
+.Ql needs.N.result == 'skipped' && !( Ns Ar gate Ns ) .
+A need with no
+.Ql if:
+of its own is not judged.
+It warns until it becomes an error.
+.Ql - skipped-need:<job>.<need>: <reason>
+excuses one allowance, and shipyard's conventions-grandfathered key is
+.Ql skipped-need .
 .It Ql on-host-acceptance
 A repo whose own sources write a Linux host archive, named
 .Ql SHORT-VERSION-linux-ARCH.tar.gz

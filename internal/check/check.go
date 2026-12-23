@@ -82,6 +82,7 @@ func Rules() []Rule {
 		{"on-target-acceptance", onTargetAcceptance},
 		{"on-host-acceptance", onHostAcceptance},
 		{"publish-needs-on-pr", publishNeedsOnPR},
+		{"skipped-need-gated", skippedNeedGated},
 		{"no-system-packager", noSystemPackager},
 		{"toolchain-names", toolchainNames},
 		{"modern-smoke", modernSmoke},
