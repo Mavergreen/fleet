@@ -49,6 +49,7 @@ func TestDeviationUnusedAsksOnlyOnAHit(t *testing.T) {
 		{"apple-clang file", "apple-clang:build/x.sh", map[string]string{"build/x.sh": "true\n"}, nil, ""},
 		{"apple-clang workflow", "apple-clang:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}, nil, ""},
 		{"shipyard-cmake-only", "shipyard-cmake-only:build/b.sh", map[string]string{"build/b.sh": "#!/bin/sh\nshipyard-cmake -S . -B b\n"}, nil, ""},
+		{"shared-launcher-template", "shared-launcher-template:install.sh", map[string]string{"install.sh": "#!/bin/sh\n" + slTemplate}, map[string]string{"templates/shared-launcher.sh": slTemplate}, ""},
 		{"msc-template", "msc-template:build/msc.sh", map[string]string{"build/msc.sh": "#!/bin/sh\n"}, map[string]string{"templates/msc.sh": "#!/bin/sh\n"}, ""},
 		{"product-layout", "product-layout:" + releaseKey, map[string]string{"build/package.sh": "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_product.sh\"\npkgbuild --root stage out.pkg\n"}, names, "o/gadget-repo"},
 		{"release-decision", "release-decision:.github/workflows/ci.yml", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sh \"$SHIPYARD_SCRIPTS/release-decision.sh\"\n"}, nil, ""},

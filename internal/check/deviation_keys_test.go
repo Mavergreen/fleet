@@ -52,6 +52,7 @@ func keyCases() []keyCase {
 		{"renovate-path", "renovate.json", "renovate-config-path", renovateConfigPath, map[string]string{"renovate.json": "{}\n"}, "", nil, ""},
 		{"rosetta", "build/b.sh", "rosetta-declared", rosettaDeclared, map[string]string{"build/b.sh": arch + " -x86_64 /bin/sh build.sh\n"}, "", nil, ""},
 		{"sdk-names", "build/x.sh", "sdk-names", sdkNames, map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk1" + "09/SDKs\n"}, "", nil, ""},
+		{"shared-launcher-template", "install.sh", "shared-launcher-canonical", sharedLauncherCanonical, map[string]string{"install.sh": "#!/bin/sh\nshared_launcher() {\n  echo mine\n}\n"}, "", map[string]string{"templates/shared-launcher.sh": slTemplate}, "defines shared_launcher with no shipyard template region"},
 		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
 		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, "", nil, "is removed"},
 		{"unpinned", "build/b.sh", "fetches-pinned", fetchesPinned, map[string]string{"build/b.sh": "gh release download -R o/r\n"}, "", nil, ""},
@@ -215,7 +216,7 @@ func TestShellKeysCoverShipyardScripts(t *testing.T) {
 func TestMessagesNameTheirKey(t *testing.T) {
 	for _, c := range keyCases() {
 		switch c.key {
-		case "msc-template", "registry-read", "sdk-names", "shipyard-cmake-only":
+		case "msc-template", "registry-read", "sdk-names", "shared-launcher-template", "shipyard-cmake-only":
 		default:
 			continue
 		}

@@ -358,6 +358,21 @@ Another repo's, or another asset's, still is.
 .Pp
 Among its Renovate rules:
 .Bl -tag -width Ds
+.It Ql shared-launcher-canonical
+A tracked shell script outside
+.Pa tests/
+that defines
+.Ql shared_launcher ,
+or names shipyard's template in a marker, and does not carry
+.Pa templates/shared-launcher.sh
+byte for byte between that template's first line and its last, exactly once and in that order, or that
+defines
+.Ql shared_launcher
+outside that region.
+Splice the region with
+.Pa shared-launcher-splice.sh ,
+or declare
+.Ql shared-launcher-template:<path> .
 .It Ql renovate-extract-literal
 A custom manager on the
 .Ql github-releases ,

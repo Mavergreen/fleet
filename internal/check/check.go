@@ -75,6 +75,7 @@ func Rules() []Rule {
 		{"ci-calls-gate", ciCallsGate},
 		{"pkg-conformance", pkgConformance},
 		{"msc-canonical", mscCanonical},
+		{"shared-launcher-canonical", sharedLauncherCanonical},
 		{"pkg-staged", pkgStaged},
 		{"pkg-registered", pkgRegistered},
 		{"rosetta-declared", rosettaDeclared},
