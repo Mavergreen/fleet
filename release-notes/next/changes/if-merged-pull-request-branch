@@ -1,0 +1,1 @@
+Pull request checks no longer flag the push-only half of a release setup whose pull requests are already held to what merging would publish.

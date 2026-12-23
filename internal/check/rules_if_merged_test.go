@@ -25,6 +25,28 @@ func TestRuleVersionCheckIfMerged(t *testing.T) {
 		t.Errorf("advisory: want one warning at release.yml:12, got %v", fs)
 	}
 	wantNone(t, "opted in", versionCheckIfMerged(rel("", strings.Replace(advisory, "--publishing \"$rel\"", "--publishing \"$rel\" --if-merged-publishes \"$as_main_publish\"", 1))))
+	// llvm22's release.yml (mavergreen-llvm-22 6cc315d): the pull request's call is opted in, and the push
+	// branch's call cannot take the flag, which check-release-version.sh allows only with --publishing no.
+	split := "          if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n" +
+		"            sh \"$SHIPYARD_SCRIPTS/release-decision.sh\" --product widget --repo \"$GITHUB_REPOSITORY\" --as-main > \"$RUNNER_TEMP/as-main\"\n" +
+		"            sh \"$SHIPYARD_SCRIPTS/check-release-version.sh\" --product widget --version \"$as_main_version\" --sha \"$GITHUB_SHA\" \\\n" +
+		"              --mode \"$as_main_mode\" --publishing no --if-merged-publishes \"$as_main_publish\"\n" +
+		"          else\n" +
+		"            sh \"$SHIPYARD_SCRIPTS/check-release-version.sh\" --product widget --version \"$t\" --sha \"$GITHUB_SHA\" \\\n" +
+		"              --mode \"$mode\" --publishing \"$pub\"\n" +
+		"          fi\n"
+	wantNone(t, "opted in on the pull_request branch, push branch without the flag", versionCheckIfMerged(rel("", split)))
+	unflagged := strings.Replace(split, " --if-merged-publishes \"$as_main_publish\"", "", 1)
+	if fs := versionCheckIfMerged(rel("", unflagged)); len(fs) != 1 || fs[0].Line != 14 {
+		t.Errorf("a pull_request branch without the flag: want one warning at its call, release.yml:14, got %v", fs)
+	}
+	noTest := strings.Replace(strings.Replace(split, "          if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n", "          if [ -n \"$x\" ]; then\n", 1), "", "", 1)
+	if fs := versionCheckIfMerged(rel("", noTest)); len(fs) != 1 || fs[0].Line != 17 {
+		t.Errorf("an opted-in call beside an unflagged one, with no pull_request test: want one warning at the unflagged call, release.yml:17, got %v", fs)
+	}
+	pushOnlyStep := "          sh \"$SHIPYARD_SCRIPTS/check-release-version.sh\" --publishing no --if-merged-publishes \"$p\"\n" +
+		"      - if: github.event_name != 'pull_request'\n        run: |\n" + advisory
+	wantNone(t, "an unflagged call in a step that never runs on a pull request", versionCheckIfMerged(rel("", pushOnlyStep)))
 	fs = versionCheckIfMerged(rel("\n", advisory))
 	wantFinding(t, "no pull_request trigger", fs, "version-check-if-merged", "release.yml runs check-release-version.sh but has no pull_request trigger: no PR run, so nothing checks the merge")
 	if len(fs) != 1 || !fs[0].Warn || fs[0].Line != 11 {

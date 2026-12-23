@@ -3,6 +3,8 @@ package check
 import (
 	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 var ifMergedFlag = regexp.MustCompile(`(^|\s)--if-merged-publishes(\s|=|$)`)
@@ -42,15 +44,31 @@ func versionCheckIfMerged(r *Repo) []Finding {
 		line := 0
 		for _, j := range jobs {
 			for _, s := range stepsOf(get(j, "steps")) {
+				// A call a pull request never reaches needs no flag: one in a step whose if: excludes
+				// pull requests, or the other branch of a step that tests for pull_request and opts its
+				// pull request call in (check-release-version.sh takes the flag only with --publishing no).
+				unflagged, flagged, prTest := 0, false, false
 				for _, l := range runLines(s) {
 					m := re.FindStringIndex(l.text)
 					if m == nil {
+						prTest = prTest || strings.Contains(l.text, "pull_request")
 						continue
 					}
 					c := cmdEnd.Split(l.text[m[1]:], 2)[0]
-					if strings.Contains(c, "--publishing") && !ifMergedFlag.MatchString(c) && line == 0 {
-						line = l.line
+					if !strings.Contains(c, "--publishing") {
+						continue
 					}
+					if ifMergedFlag.MatchString(c) {
+						flagged = true
+					} else if unflagged == 0 {
+						unflagged = l.line
+					}
+				}
+				if unflagged == 0 || notOnPullRequest(s) || (flagged && prTest) {
+					continue
+				}
+				if line == 0 {
+					line = unflagged
 				}
 			}
 		}
@@ -62,3 +80,14 @@ func versionCheckIfMerged(r *Repo) []Finding {
 	}
 	return out
 }
+
+// notOnPullRequest: the step's if: excludes pull requests, so it never runs on one.
+func notOnPullRequest(step *yaml.Node) bool {
+	c := get(step, "if")
+	if c == nil {
+		return false
+	}
+	return pullRequestExcluded.MatchString(c.Value)
+}
+
+var pullRequestExcluded = regexp.MustCompile(`event_name\s*!=\s*['"]pull_request['"]`)
