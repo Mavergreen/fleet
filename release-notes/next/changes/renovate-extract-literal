@@ -1,1 +1,0 @@
-Fleet's check now flags a version template that cannot name the exact release tag, such as ^v?, because the release notes then lose their change link.

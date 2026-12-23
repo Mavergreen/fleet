@@ -1,1 +1,0 @@
-Fleet's check now flags an install or uninstall hook that loads jobs, kexts or apps without first checking that it is working on the running system.

@@ -1,1 +1,0 @@
-Fleet's check now requires the build-inputs file, a declared versioning scheme, and a stated reason beside every input that cannot update itself.

@@ -1,1 +1,0 @@
-Fleet's check now refuses a script or release step that expands the signing key, which a trace or process listing can show.

@@ -1,1 +1,0 @@
-Fleet's check now catches a build script that runs cmake through a shell variable, not only by its plain name.

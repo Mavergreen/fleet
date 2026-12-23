@@ -1,1 +1,0 @@
-Fleet's check now refuses a declared exception whose name no check reads, and lists the names that are read.

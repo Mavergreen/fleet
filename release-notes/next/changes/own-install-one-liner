@@ -1,1 +1,0 @@
-Fleet's check no longer asks a repo to excuse its own install one-liner, which installs the newest release by design.

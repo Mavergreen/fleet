@@ -1,1 +1,0 @@
-The fleet tool's audit and release-in-flight commands now reach GitHub: they used to fail with "no such host" because they built their request addresses without a slash.

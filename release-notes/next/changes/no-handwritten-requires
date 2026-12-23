@@ -1,1 +1,0 @@
-Fleet's check now flags a preinstall hook that looks for another product by hand instead of declaring it as a requirement.

@@ -1,1 +1,0 @@
-Fleet's check now flags a release that signs its update feed before recording the release state in the notes, or records it in a different notes file.

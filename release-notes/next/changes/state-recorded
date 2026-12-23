@@ -1,1 +1,0 @@
-Fleet's check now flags a repo that decides releases by recorded state but never records that state in its release notes.

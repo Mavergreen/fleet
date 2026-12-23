@@ -1,1 +1,0 @@
-Fleet's check now flags a project that names its upstream version file for the version number but not for the release state, or the reverse.

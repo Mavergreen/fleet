@@ -1,1 +1,0 @@
-Fleet's check now refuses a release step that runs the release decision without a GitHub token, which that step needs to read past releases.

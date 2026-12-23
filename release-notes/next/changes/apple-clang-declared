@@ -1,1 +1,0 @@
-Fleet's check now flags a build that uses Apple's clang without a stated reason.

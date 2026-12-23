@@ -1,1 +1,0 @@
-Fleet's check now flags a release job that fetches only part of the project's history although its scripts read every version tag.

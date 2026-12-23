@@ -1,1 +1,0 @@
-Fleet's check now warns when a set of pull request checks lacks a final required job waiting on every other job.

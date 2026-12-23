@@ -1,1 +1,0 @@
-A new check warns when a project's release would not try again after a check was cancelled for want of a build machine.

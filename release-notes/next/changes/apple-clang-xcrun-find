@@ -1,1 +1,0 @@
-Fleet's check now also finds Apple's clang when a build looks it up with xcrun -f or xcrun --find.

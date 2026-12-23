@@ -1,1 +1,0 @@
-Fleet's check now judges packaging: installers are staged, registered, built on any host and tested on real 10.9 first, Rosetta use is declared, and retired toolchain names stay gone.

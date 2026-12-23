@@ -1,1 +1,0 @@
-Fleet's check now flags a release whose macOS job can start before a Linux job has written the release notes.

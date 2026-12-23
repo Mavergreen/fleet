@@ -1,1 +1,0 @@
-The fleet tool has a new audit command that compares each family repo's live GitHub settings with the ones the family expects.

@@ -1,1 +1,0 @@
-Fleet's check now flags an install hook that calls exit or set -e, or ends on a guard that fails when installing to another disk.
