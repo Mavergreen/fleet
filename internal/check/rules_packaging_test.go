@@ -379,3 +379,70 @@ func TestPackagingRulesNeedARelease(t *testing.T) {
 		wantNone(t, "no release.yml", f(r))
 	}
 }
+
+func TestRuleOnTargetOnPR(t *testing.T) {
+	head := "name: release\non:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\njobs:\n" +
+		"  version-check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+	vm := func(cond string) string {
+		s := "  accept:\n    needs: [version-check]\n"
+		if cond != "" {
+			s += "    if: " + cond + "\n"
+		}
+		return s + "    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n"
+	}
+	run := func(release string, ingredients string, more ...string) []Finding {
+		return onTargetAcceptance(pkgRepo(t, release, ingredients, more...))
+	}
+	const msg = "runs only when this run publishes"
+	paseo := head + vm("needs.version-check.outputs.publish == 'yes'")
+	fs := run(paseo, versioned)
+	wantFinding(t, "paseo's gate", fs, "on-target-acceptance", "the 10.9 job accept runs only when this run publishes (accept's if: names outputs.publish)")
+	if len(fs) != 1 || fs[0].Line != 14 || fs[0].Warn {
+		t.Errorf("paseo's gate: want one error at line 14, got %v", fs)
+	}
+	for name, cond := range map[string]string{
+		"as_main_publish":        "needs.version-check.outputs.publish == 'yes' || needs.version-check.outputs.as_main_publish == 'yes'",
+		"every pull_request":     "github.event_name == 'pull_request' || needs.version-check.outputs.publish == 'yes'",
+		"every pull_request, \"": `${{ needs.version-check.outputs.publish == 'yes' || github.event_name == "pull_request" }}`,
+		"no if":                  "",
+		"same-repo PRs":          "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
+		"renovate and forks":     "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || startsWith(github.head_ref, 'renovate/')",
+		"a reuse gate":           "needs.version-check.outputs.reuse == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
+		"a package gate":         "needs.version-check.outputs.package == 'true'",
+		"published, not publish": "needs.version-check.outputs.published == 'yes'",
+	} {
+		wantNone(t, name, run(head+vm(cond), versioned))
+	}
+	wantNone(t, "no pull_request trigger", run(strings.Replace(paseo, "  pull_request:\n    branches: [main]\n", "", 1), versioned))
+	build := "  build:\n    needs: [version-check]\n    if: needs.version-check.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+	through := head + build + strings.Replace(vm(""), "needs: [version-check]", "needs: [version-check, build]", 1)
+	fs = run(through, versioned)
+	wantFinding(t, "a gated job it needs", fs, "on-target-acceptance", "the 10.9 job accept, through build which it needs, runs only when this run publishes (build's if: names outputs.publish)")
+	if len(fs) != 1 || fs[0].Line != 14 {
+		t.Errorf("a gated job it needs: want one finding at build's if: (line 14), got %v", fs)
+	}
+	wantNone(t, "always() runs despite a gated need", run(head+build+strings.Replace(vm("always()"), "needs: [version-check]", "needs: [version-check, build]", 1), versioned))
+	wantFinding(t, "!cancelled() with build's success", run(head+build+strings.Replace(vm("${{ !cancelled() && needs.build.result == 'success' }}"), "needs: [version-check]", "needs: [version-check, build]", 1), versioned),
+		"on-target-acceptance", "through build which it needs")
+	callee := "on: workflow_call\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./\n"
+	self := head + "  self-test:\n    needs: [version-check]\n    if: needs.version-check.outputs.publish == 'yes'\n    uses: ./.github/workflows/self-test.yml\n"
+	r := pkgRepo(t, self, versioned, ".github/workflows/self-test.yml", callee)
+	wantNone(t, "uses: ./ is not the guest outside mavericks-vm", onTargetAcceptance(r))
+	r.Name = "mavericks-vm"
+	wantFinding(t, "mavericks-vm's own ./ through a local call", onTargetAcceptance(r), "on-target-acceptance", "the 10.9 job self-test runs only")
+	wantNone(t, "declared for the job", run(paseo, devs("on-target:accept: the guest needs a published image")))
+	wantFinding(t, "declared for another part", run(paseo, devs("on-target:menubar-gui: no GUI session")), "on-target-acceptance", msg)
+	r = pkgRepo(t, paseo, versioned)
+	r.Name, r.Grandfathered = "x", []string{"on-target-on-pr x accept"}
+	fs = onTargetAcceptance(r)
+	wantFinding(t, "grandfathered", fs, "on-target-acceptance", "(grandfathered: on-target-on-pr x accept)")
+	if len(fs) != 1 || !fs[0].Warn {
+		t.Errorf("grandfathered: want one warning, got %v", fs)
+	}
+	pkg := run(head+build+strings.Replace(vm(""), "needs: [version-check]", "needs: [version-check, build]", 1)+"  publish:\n    needs: [build, accept]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n",
+		versioned, "build/package.sh", pkgsh)
+	wantFinding(t, "a .pkg repo keeps the pkg checks and adds this one", pkg, "on-target-acceptance", msg)
+	if len(pkg) != 1 {
+		t.Errorf("a .pkg repo whose publish needs accept: want only the PR finding, got %v", pkg)
+	}
+}

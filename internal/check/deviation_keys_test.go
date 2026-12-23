@@ -52,6 +52,7 @@ func keyCases() []keyCase {
 		{"renovate-path", "renovate.json", "renovate-config-path", renovateConfigPath, map[string]string{"renovate.json": "{}\n"}, "", nil, ""},
 		{"rosetta", "build/b.sh", "rosetta-declared", rosettaDeclared, map[string]string{"build/b.sh": arch + " -x86_64 /bin/sh build.sh\n"}, "", nil, ""},
 		{"sdk-names", "build/x.sh", "sdk-names", sdkNames, map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk1" + "09/SDKs\n"}, "", nil, ""},
+		{"on-target", "accept", "on-target-acceptance", onTargetAcceptance, map[string]string{".github/workflows/release.yml": "on:\n  pull_request:\n    branches: [main]\njobs:\n  accept:\n    if: needs.v.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n"}, "", nil, "runs only when this run publishes"},
 		{"shared-launcher-template", "install.sh", "shared-launcher-canonical", sharedLauncherCanonical, map[string]string{"install.sh": "#!/bin/sh\nshared_launcher() {\n  echo mine\n}\n"}, "", map[string]string{"templates/shared-launcher.sh": slTemplate}, "defines shared_launcher with no shipyard template region"},
 		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
 		{"toolchain-names", "build/b.sh", "toolchain-names", toolchainNames, map[string]string{"build/b.sh": "mavericks_require_expected_" + "mode\n"}, "", nil, "is removed"},

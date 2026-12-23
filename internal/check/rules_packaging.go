@@ -247,17 +247,105 @@ func publishJobs(jobs *yaml.Node) []string {
 	return out
 }
 
-func runsVM(job *yaml.Node) bool {
+// runsVM: a job step runs the 10.9 guest, Mavergreen/mavericks-vm@..., or ./ in mavericks-vm itself.
+func (r *Repo) runsVM(job *yaml.Node) bool {
 	steps := get(job, "steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return false
 	}
 	for _, st := range steps.Content {
-		if u := get(st, "uses"); u != nil && u.Kind == yaml.ScalarNode && strings.HasPrefix(strings.ToLower(u.Value), "mavergreen/mavericks-vm@") {
-			return true
+		if u := get(st, "uses"); u != nil && u.Kind == yaml.ScalarNode {
+			if strings.HasPrefix(strings.ToLower(u.Value), "mavergreen/mavericks-vm@") || (r.Name == "mavericks-vm" && u.Value == "./") {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// vmJobs is jobs' names that run the 10.9 guest, themselves or through a ./.github/workflows call.
+func (r *Repo) vmJobs(jobs *yaml.Node) []string {
+	keys, vals := pairs(jobs)
+	var vm []string
+	for i, k := range keys {
+		if vals[i].Kind != yaml.MappingNode {
+			continue
+		}
+		on := r.runsVM(vals[i])
+		if c := r.localCall(vals[i]); !on && c != nil {
+			_, cv := pairs(get(c.Root, "jobs"))
+			for _, j := range cv {
+				on = on || r.runsVM(j)
+			}
+		}
+		if on {
+			vm = append(vm, k.Value)
+		}
+	}
+	return vm
+}
+
+var (
+	onlyOnPublish = regexp.MustCompile(`\.outputs\.publish\b`)
+	prPath        = regexp.MustCompile(`as_main_publish|github\.event_name\s*==\s*['"]pull_request['"]`)
+	despite       = regexp.MustCompile(`\b(always|cancelled|failure)\(\)`)
+	needsOK       = regexp.MustCompile(`needs\.([A-Za-z0-9_-]+)\.result\s*==\s*['"]success['"]`)
+)
+
+// onTargetOnPR: a green pull request means merging it publishes (2026-11-22), so a 10.9 job in a
+// pull_request-triggered release.yml must be able to run on the PR. It fails when the job, or a job it
+// needs (and so is skipped with), runs only on a publish (an if: naming outputs.publish) with no PR path:
+// as_main_publish, the PR's own as-main decision, or event_name == 'pull_request'. A job whose if: runs
+// despite its needs (always(), !cancelled(), failure()) is skipped with only those it needs success of.
+func (r *Repo) onTargetOnPR(w Workflow, jobs *yaml.Node, vm []string) []Finding {
+	if !onPullRequest(w) {
+		return nil
+	}
+	var out []Finding
+	for _, v := range vm {
+		seen := map[string]bool{}
+		todo := []string{v}
+		var gate *yaml.Node
+		at := ""
+		for len(todo) > 0 && gate == nil {
+			n := todo[0]
+			todo = todo[1:]
+			j := get(jobs, n)
+			if seen[n] || j == nil || j.Kind != yaml.MappingNode {
+				continue
+			}
+			seen[n] = true
+			c := get(j, "if")
+			cond := text(c)
+			switch {
+			case onlyOnPublish.MatchString(cond) && !prPath.MatchString(cond):
+				gate, at = c, n
+			case despite.MatchString(cond):
+				for _, m := range needsOK.FindAllStringSubmatch(cond, -1) {
+					todo = append(todo, m[1])
+				}
+			default:
+				todo = append(todo, needsOf(j)...)
+			}
+		}
+		if gate == nil {
+			continue
+		}
+		by := ""
+		if at != v {
+			by = ", through " + at + " which it needs,"
+		}
+		f := Finding{Rule: "on-target-acceptance", Path: w.Path, Line: gate.Line,
+			Msg: "the 10.9 job " + v + by + " runs only when this run publishes (" + at + "'s if: names outputs.publish), so a pull request never runs it " +
+				"and merging can publish what no PR put on 10.9 (a green PR means merging publishes); run it on the PR too: add " +
+				"|| needs.version-check.outputs.as_main_publish == 'yes' where version-check exposes release-decision.sh --as-main's as_main_publish, " +
+				"else || github.event_name == 'pull_request'; or declare '- on-target:" + v + ": <reason>' under INGREDIENTS.md's ## Conformance deviations"}
+		if r.deviated("on-target", v) {
+			continue
+		}
+		out = append(out, r.grandfather(f, "on-target-on-pr", v))
+	}
+	return out
 }
 
 // onTargetAcceptance: a repo that publishes a .pkg installs and runs it on real 10.9
@@ -273,27 +361,12 @@ func onTargetAcceptance(r *Repo) []Finding {
 			return nil
 		}
 	}
+	jobs := get(w.Root, "jobs")
+	vm := r.vmJobs(jobs)
+	onPR := r.onTargetOnPR(*w, jobs, vm)
 	builds, publishes, _ := r.pkgBuild()
 	if !publishes {
-		return nil
-	}
-	jobs := get(w.Root, "jobs")
-	keys, vals := pairs(jobs)
-	var vm []string
-	for i, k := range keys {
-		if vals[i].Kind != yaml.MappingNode {
-			continue
-		}
-		on := runsVM(vals[i])
-		if c := r.localCall(vals[i]); !on && c != nil {
-			_, cv := pairs(get(c.Root, "jobs"))
-			for _, j := range cv {
-				on = on || runsVM(j)
-			}
-		}
-		if on {
-			vm = append(vm, k.Value)
-		}
+		return onPR
 	}
 	rel := w.Path
 	decl := "or, where no 10.9 acceptance job exists yet, declare '- on-target: <why, and its exit>' under INGREDIENTS.md's ## Conformance deviations (see the conventions skill, 'Acceptance on real 10.9')"
@@ -304,9 +377,9 @@ func onTargetAcceptance(r *Repo) []Finding {
 	vms := strings.Join(vm, ",")
 	pubs := publishJobs(jobs)
 	if len(pubs) == 0 {
-		return []Finding{f(rel + " has no publish job that needs its 10.9 acceptance job (" + vms + "): no job calls publish-release.yml or is named publish; publish through Mavergreen/shipyard/.github/workflows/publish-release.yml@v1 in a job whose needs: include " + vms)}
+		return append(onPR, f(rel+" has no publish job that needs its 10.9 acceptance job ("+vms+"): no job calls publish-release.yml or is named publish; publish through Mavergreen/shipyard/.github/workflows/publish-release.yml@v1 in a job whose needs: include "+vms))
 	}
-	var out []Finding
+	out := onPR
 	for _, p := range pubs {
 		needs, ok := needsOf(get(jobs, p)), false
 		for _, v := range vm {

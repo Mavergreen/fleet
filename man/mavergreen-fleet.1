@@ -338,6 +338,31 @@ A runs-on expression counts as macOS when one of its literals names it; one with
 .Ql info:
 line, which never fails the check.
 A repo named in shipyard's conventions-grandfathered stays a warning when the rule becomes an error.
+.It Ql on-target-acceptance
+A
+.Pa release.yml
+job that runs the 10.9 guest
+.Pq Ql Mavergreen/mavericks-vm , or Ql ./ No in mavericks-vm itself ,
+in a workflow triggered on
+.Ql pull_request ,
+that runs only when the run publishes: its
+.Ql if: ,
+or that of a job it needs and so is skipped with, names
+.Ql outputs.publish
+with no path for a pull request, so a green pull request never put the merge on 10.9.
+A path is
+.Ql as_main_publish ,
+the pull request's own as-main decision, preferred, or
+.Ql github.event_name == 'pull_request' .
+A job whose
+.Ql if:
+runs despite its needs
+.Pq Ql always() , Ql !cancelled() , Ql failure()
+is skipped only with those whose success it names.
+.Ql - on-target:<job>: <reason>
+excuses one job, and shipyard's conventions-grandfathered key is
+.Ql on-target-on-pr .
+The rule's other half, for a repo that publishes a .pkg, needs such a job, and the publish job to need it.
 .It Ql fetches-pinned
 A build, test or workflow script that fetches whatever release is newest, such as
 .Ql gh release download
