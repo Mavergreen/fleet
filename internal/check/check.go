@@ -80,6 +80,7 @@ func Rules() []Rule {
 		{"pkg-registered", pkgRegistered},
 		{"rosetta-declared", rosettaDeclared},
 		{"on-target-acceptance", onTargetAcceptance},
+		{"on-host-acceptance", onHostAcceptance},
 		{"no-system-packager", noSystemPackager},
 		{"toolchain-names", toolchainNames},
 		{"modern-smoke", modernSmoke},

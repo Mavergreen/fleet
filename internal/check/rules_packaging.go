@@ -292,42 +292,47 @@ var (
 	needsOK       = regexp.MustCompile(`needs\.([A-Za-z0-9_-]+)\.result\s*==\s*['"]success['"]`)
 )
 
+// publishOnlyGate walks job and the jobs it needs (and so is skipped with) for the first if: that runs
+// only on a publish (it names outputs.publish) with no pull-request path: as_main_publish, the PR's own
+// as-main decision, or event_name == 'pull_request'. A job whose if: runs despite its needs (always(),
+// !cancelled(), failure()) is skipped with only those it needs success of. It returns that if: and its
+// job, or nil when a pull request can run job.
+func publishOnlyGate(jobs *yaml.Node, job string) (*yaml.Node, string) {
+	seen := map[string]bool{}
+	todo := []string{job}
+	for len(todo) > 0 {
+		n := todo[0]
+		todo = todo[1:]
+		j := get(jobs, n)
+		if seen[n] || j == nil || j.Kind != yaml.MappingNode {
+			continue
+		}
+		seen[n] = true
+		c := get(j, "if")
+		cond := text(c)
+		switch {
+		case onlyOnPublish.MatchString(cond) && !prPath.MatchString(cond):
+			return c, n
+		case despite.MatchString(cond):
+			for _, m := range needsOK.FindAllStringSubmatch(cond, -1) {
+				todo = append(todo, m[1])
+			}
+		default:
+			todo = append(todo, needsOf(j)...)
+		}
+	}
+	return nil, ""
+}
+
 // onTargetOnPR: a green pull request means merging it publishes (2026-11-22), so a 10.9 job in a
-// pull_request-triggered release.yml must be able to run on the PR. It fails when the job, or a job it
-// needs (and so is skipped with), runs only on a publish (an if: naming outputs.publish) with no PR path:
-// as_main_publish, the PR's own as-main decision, or event_name == 'pull_request'. A job whose if: runs
-// despite its needs (always(), !cancelled(), failure()) is skipped with only those it needs success of.
+// pull_request-triggered release.yml must be able to run on the PR: publishOnlyGate finds none.
 func (r *Repo) onTargetOnPR(w Workflow, jobs *yaml.Node, vm []string) []Finding {
 	if !onPullRequest(w) {
 		return nil
 	}
 	var out []Finding
 	for _, v := range vm {
-		seen := map[string]bool{}
-		todo := []string{v}
-		var gate *yaml.Node
-		at := ""
-		for len(todo) > 0 && gate == nil {
-			n := todo[0]
-			todo = todo[1:]
-			j := get(jobs, n)
-			if seen[n] || j == nil || j.Kind != yaml.MappingNode {
-				continue
-			}
-			seen[n] = true
-			c := get(j, "if")
-			cond := text(c)
-			switch {
-			case onlyOnPublish.MatchString(cond) && !prPath.MatchString(cond):
-				gate, at = c, n
-			case despite.MatchString(cond):
-				for _, m := range needsOK.FindAllStringSubmatch(cond, -1) {
-					todo = append(todo, m[1])
-				}
-			default:
-				todo = append(todo, needsOf(j)...)
-			}
-		}
+		gate, at := publishOnlyGate(jobs, v)
 		if gate == nil {
 			continue
 		}
