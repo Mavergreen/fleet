@@ -49,3 +49,29 @@ func TestRetryReconcileInput(t *testing.T) {
 	wantNone(t, "declared", run("on:\n  workflow_dispatch:\n    inputs:\n      reconcile: { type: boolean, default: false }\n"))
 	wantNone(t, "no retry job", retryReconcileInput(repo(t, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n  a:\n    runs-on: x\n"})))
 }
+
+func TestRetryInputsAlwaysRun(t *testing.T) {
+	const jobs = "on: push\njobs:\n  ver:\n    runs-on: x\n  build:\n    needs: ver\n    runs-on: x\n  tally:\n    needs: build\n    if: ${{ always() }}\n    runs-on: x\n  publish:\n    needs: [ver, build]\n    uses: x\n"
+	const head = "  retry:\n    needs: [ver, build, publish]\n    uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1\n"
+	run := func(r *Repo, y string) []Finding {
+		t.Helper()
+		r.Workflows = repo(t, map[string]string{".github/workflows/release.yml": jobs + head + y}).Workflows
+		return retryInputsAlwaysRun(r)
+	}
+	plain := func(y string) []Finding { t.Helper(); return run(&Repo{}, y) }
+	good := "    if: always() && needs.ver.outputs.publish == 'yes'\n    with: { version: \"${{ needs.ver.outputs.version }}\", publish-result: \"${{ needs.publish.result }}\", publishing: \"${{ needs.ver.outputs.publish }}\" }\n"
+	wantNone(t, "inputs from ver, publish's result", plain(good))
+	wantNone(t, "a job whose if: is always()", plain("    with:\n      version: ${{ needs.tally.outputs.version }}\n"))
+	wantNone(t, "another reusable workflow", retryInputsAlwaysRun(repo(t, map[string]string{".github/workflows/release.yml": jobs +
+		"  retry:\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n    with: { version: \"${{ needs.build.outputs.version }}\" }\n"})))
+	fs := plain("    if: always() && needs.build.outputs.publish == 'yes'\n    with:\n      version: ${{ needs.build.outputs.version }}\n      publishing: ${{ needs.build.outputs.publish }}\n")
+	wantFinding(t, "build in if and with", fs, "retry-inputs-always-run", "job retry calls retry-release.yml, but its if: reads needs.build.outputs, and its with: reads needs.build.outputs, from a job a runner loss can skip")
+	if len(fs) != 1 || fs[0].Warn || fs[0].Line != 15 {
+		t.Errorf("want one failure at line 15, got %v", fs)
+	}
+	fs = run(&Repo{Name: "linuxfs", Grandfathered: []string{"retry-inputs linuxfs .github/workflows/release.yml"}}, "    with: { version: \"${{ needs.build.outputs.version }}\" }\n")
+	if len(fs) != 1 || !fs[0].Warn {
+		t.Errorf("want one grandfathered warning, got %v", fs)
+	}
+	wantFinding(t, "grandfathered", fs, "retry-inputs-always-run", "(grandfathered: retry-inputs linuxfs .github/workflows/release.yml)")
+}

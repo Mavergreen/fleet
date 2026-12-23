@@ -1,0 +1,1 @@
+Checking a repo now fails a release retry that reads its version or publish decision from a job that can be skipped.

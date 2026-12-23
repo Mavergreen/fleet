@@ -266,6 +266,19 @@ Warning: a workflow with a job calling shipyard's retry-release.yml that declare
 input
 .Ic reconcile ,
 which the tag-race retry dispatches it with.
+.It Ql retry-inputs-always-run
+A job calling shipyard's retry-release.yml whose
+.Ic if:
+or
+.Ic with:
+reads the outputs of a job that needs another and is not
+.Ic always() ,
+such as build, collect or package: a runner loss skips that job, so the retry gets empty values
+in the run it exists for.
+Read version and publishing from ver or version-check.
+A repo grandfathered under
+.Ql retry-inputs
+gets a warning instead.
 .It Ql upstream-file-both-places
 Once any step that runs
 .Pa version.sh ,

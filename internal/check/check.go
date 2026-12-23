@@ -120,6 +120,7 @@ func Rules() []Rule {
 		{"required-gate-present", requiredGatePresent},
 		{"retry-covers-runner-loss", retryCoversRunnerLoss},
 		{"retry-reconcile-input", retryReconcileInput},
+		{"retry-inputs-always-run", retryInputsAlwaysRun},
 		{"upstream-file-both-places", upstreamFileBothPlaces},
 		{"state-recorded-before-appcast", stateRecordedBeforeAppcast},
 		{"state-recorded", stateRecorded},
