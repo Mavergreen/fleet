@@ -83,8 +83,8 @@ func (r *Repo) hostArchives(names map[string]map[string]bool, order []string) (m
 }
 
 // onHostAcceptance: a repo that writes a Linux host archive unpacks and runs it on that host in a
-// release.yml job named on-host, which its publish job needs and a pull request can run (as the 10.9
-// job must: a green PR means merging publishes); a linux-arm64 row runs on ubuntu-24.04-arm. Rows for
+// release.yml job named on-host, which its publish job needs (that a pull request runs it is
+// publish-needs-on-pr's, as for every job publish needs); a linux-arm64 row runs on ubuntu-24.04-arm. Rows for
 // riscv64 and the BSDs wait on shipyard's guest action, so only linux hosts are judged.
 func onHostAcceptance(r *Repo) []Finding {
 	w := r.releaseYml()
@@ -132,15 +132,6 @@ func onHostAcceptance(r *Repo) []Finding {
 		for _, p := range pubs {
 			if !has(needsOf(get(jobs, p)), "on-host") {
 				why = append(why, w.Path+"'s publish job ("+p+") does not need on-host, so a release can publish an archive no host has run; add on-host to "+p+"'s needs:")
-			}
-		}
-		if onPullRequest(*w) {
-			if gate, at := publishOnlyGate(jobs, "on-host"); gate != nil {
-				by := ""
-				if at != "on-host" {
-					by = ", through " + at + " which it needs,"
-				}
-				why = append(why, "on-host"+by+" runs only when this run publishes ("+at+"'s if: names outputs.publish), so a pull request never runs it; add || needs.version-check.outputs.as_main_publish == 'yes' where version-check exposes release-decision.sh --as-main's as_main_publish, else || github.event_name == 'pull_request'")
 			}
 		}
 	}

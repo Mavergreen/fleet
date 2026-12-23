@@ -38,13 +38,8 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	wantFinding(t, "publish does not need it", run(head+onHost("", "ubuntu-latest")+strings.Replace(publish, ", on-host]", "]", 1), versioned, "build/package-linux.sh", pkg),
 		"on-host-acceptance", "publish job (publish) does not need on-host")
 
-	gated := pr + onHost("needs.version-check.outputs.publish == 'yes'", "ubuntu-latest") + publish
-	wantFinding(t, "publish-only on a PR", run(gated, versioned, "build/package-linux.sh", pkg), "on-host-acceptance", "on-host runs only when this run publishes (on-host's if: names outputs.publish)")
-	wantNone(t, "as_main_publish", run(pr+onHost("needs.version-check.outputs.publish == 'yes' || needs.version-check.outputs.as_main_publish == 'yes'", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg))
-	wantNone(t, "publish-only with no PR trigger", run(head+onHost("needs.version-check.outputs.publish == 'yes'", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg))
-	build := "  build:\n    needs: [version-check]\n    if: needs.version-check.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
-	wantFinding(t, "through a gated need", run(pr+build+strings.Replace(onHost("", "ubuntu-latest"), "[version-check]", "[version-check, build]", 1)+publish, versioned, "build/package-linux.sh", pkg),
-		"on-host-acceptance", "on-host, through build which it needs, runs only")
+	// That a pull request runs on-host is publish-needs-on-pr's, as for every job publish needs.
+	wantNone(t, "publish-only on a PR is another rule's", run(pr+onHost("needs.version-check.outputs.publish == 'yes'", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg))
 
 	arm := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" linux arm64 \"dist/w-$VER-linux-arm64.tar.gz\"\n"
 	wantFinding(t, "an arm64 archive off the native runner", run(ok, versioned, "build/package-linux.sh", arm), "on-host-acceptance", "on-host runs no row on ubuntu-24.04-arm")

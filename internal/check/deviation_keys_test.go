@@ -52,7 +52,7 @@ func keyCases() []keyCase {
 		{"renovate-path", "renovate.json", "renovate-config-path", renovateConfigPath, map[string]string{"renovate.json": "{}\n"}, "", nil, ""},
 		{"rosetta", "build/b.sh", "rosetta-declared", rosettaDeclared, map[string]string{"build/b.sh": arch + " -x86_64 /bin/sh build.sh\n"}, "", nil, ""},
 		{"sdk-names", "build/x.sh", "sdk-names", sdkNames, map[string]string{"build/x.sh": "sdk=/usr/local/mavergreen/sdk1" + "09/SDKs\n"}, "", nil, ""},
-		{"on-target", "accept", "on-target-acceptance", onTargetAcceptance, map[string]string{".github/workflows/release.yml": "on:\n  pull_request:\n    branches: [main]\njobs:\n  accept:\n    if: needs.v.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n"}, "", nil, "runs only when this run publishes"},
+		{"publish-needs-on-pr", "accept", "publish-needs-on-pr", publishNeedsOnPR, map[string]string{".github/workflows/release.yml": "on:\n  pull_request:\n    branches: [main]\njobs:\n  accept:\n    if: needs.v.outputs.publish == 'yes'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Mavergreen/mavericks-vm@v1\n  publish:\n    needs: [accept]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"}, "", nil, "runs only when this run publishes"},
 		{"on-host", "linux-x86_64", "on-host-acceptance", onHostAcceptance, map[string]string{".github/workflows/release.yml": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: tar -czf dist/w-1-linux-x86_64.tar.gz opt\n"}, "", map[string]string{"product-names": "other dev.mavergreen.other other\n"}, "has no on-host job"},
 		{"shared-launcher-template", "install.sh", "shared-launcher-canonical", sharedLauncherCanonical, map[string]string{"install.sh": "#!/bin/sh\nshared_launcher() {\n  echo mine\n}\n"}, "", map[string]string{"templates/shared-launcher.sh": slTemplate}, "defines shared_launcher with no shipyard template region"},
 		{"shipyard-cmake-only", "build/b.sh", "launcher-only", launcherOnly, map[string]string{"build/b.sh": "#!/bin/sh\ncmake -S . -B b\n"}, "", nil, ""},
@@ -62,10 +62,14 @@ func keyCases() []keyCase {
 	}
 }
 
+// warnFirst is the rules whose every finding is a warning until they become errors: their warnings
+// are what a key excuses.
+var warnFirst = map[string]bool{"publish-needs-on-pr": true}
+
 func hardFindings(fs []Finding, rule string) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if f.Rule == rule && !f.Warn {
+		if f.Rule == rule && (!f.Warn || warnFirst[rule]) {
 			out = append(out, f)
 		}
 	}
