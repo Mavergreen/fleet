@@ -109,13 +109,18 @@ jobs:
           go="$(sh build/fetch-go.sh "$(tr -d '[:space:]' < components/go-upstream/version)" linux-amd64 "$RUNNER_TEMP/go-upstream")"
           echo "GO_UPSTREAM=$go" >> "$GITHUB_ENV"
 
-      - name: Vet and test with upstream Go
+      - name: Vet and test with upstream Go, then vet and compile the tests for darwin
         env:
           GOTOOLCHAIN: local
         run: |
           set -eu
           "$GO_UPSTREAM" vet ./...
           "$GO_UPSTREAM" test -count=1 ./...
+          # spec: coordinator ruling 2026-12-23 -- no macOS runner for fleet (on-mavericks runs the darwin binary);
+          #       vet and compile every package's tests for darwin so darwin-only files cannot break unseen.
+          #       Revisit when a darwin-only fleet bug reaches a release.
+          GOOS=darwin GOARCH=amd64 "$GO_UPSTREAM" vet ./...
+          GOOS=darwin GOARCH=amd64 "$GO_UPSTREAM" test -c -o /dev/null ./...
 
       - name: Build the universal darwin binary and the Linux binary, then the compat guard
         env:
