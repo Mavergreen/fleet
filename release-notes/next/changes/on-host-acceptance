@@ -1,0 +1,1 @@
+Fleet's check now fails a repo that writes a Linux download no release job unpacks and runs on that system first, or that a pull request never runs.

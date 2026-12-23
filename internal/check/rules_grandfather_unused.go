@@ -35,6 +35,7 @@ var grandfatherKeys = map[string]grandfatherKey{
 	"modern-smoke":                  {rule: "modern-smoke", shipyard: "check-artifact-conformance.sh"},
 	"no-handwritten-requires":       {rule: "no-handwritten-requires"},
 	"on-target-on-pr":               {rule: "on-target-acceptance"},
+	"on-host":                       {rule: "on-host-acceptance"},
 	"packager":                      {rule: "no-system-packager"},
 	"release-decision":              {rule: "release-decision-used"},
 	"renovate-extract-literal":      {rule: "renovate-extract-literal"},
