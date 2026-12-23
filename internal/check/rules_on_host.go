@@ -16,7 +16,8 @@ var (
 	// a variable or a glob. amd64 and aarch64 are other projects' spellings (age, pandoc), never a family
 	// archive's, which conformance warns on at package time.
 	hostArchiveLit = regexp.MustCompile(`([^\s"'` + "`" + `=(]*?)-(linux|freebsd|netbsd|openbsd)-(x86_64|arm64|riscv64)\.tar\.gz`)
-	// hostArchiveShort is the literal short a name starts with, when it starts with one.
+	// hostArchiveShort is the literal short a name starts with, when it starts with one; a registered
+	// short (sdk10-9) may hold a digit after a hyphen, so it is matched against the registry first.
 	hostArchiveShort = regexp.MustCompile(`^([a-z0-9]+(?:-[a-z][a-z0-9]*)*)-`)
 	stageHostCall    = regexp.MustCompile(`/stage_host_archive\.sh\b`)
 	stageHostHost    = regexp.MustCompile(`\s["']?(linux|freebsd|netbsd|openbsd)["']?\s+["']?(x86_64|arm64|riscv64)["']?(\s|$)`)
@@ -29,10 +30,13 @@ type hostEvidence struct {
 
 // hostArchives is every OS-ARCH host archive the repo's own sources write, from a stage_host_archive.sh
 // call or a host archive's name, with where it was first seen; "" is a stage_host_archive.sh call whose
-// host is not spelled out. A name in a URL, or whose literal short scripts/product-names registers to
-// another repo, is an archive this one fetches.
-func (r *Repo) hostArchives(names map[string]map[string]bool) map[string]hostEvidence {
+// host is not spelled out. A name in a URL, or whose short (the longest registered short it starts with)
+// scripts/product-names registers to another repo, is an archive this one fetches. A name whose short is
+// a variable or a glob, with no registered short leading it, could be either: it is not counted, and
+// unjudged is true.
+func (r *Repo) hostArchives(names map[string]map[string]bool, order []string) (map[string]hostEvidence, bool) {
 	out := map[string]hostEvidence{}
+	unjudged := false
 	note := func(h, f string, i int) {
 		if _, ok := out[h]; !ok {
 			out[h] = hostEvidence{f, i + 1}
@@ -53,14 +57,29 @@ func (r *Repo) hostArchives(names map[string]map[string]bool) map[string]hostEvi
 					continue
 				}
 				pre := m[1][strings.LastIndex(m[1], "/")+1:]
-				if s := hostArchiveShort.FindStringSubmatch(pre + "-"); s != nil && len(names[s[1]]) > 0 && !names[s[1]][r.Name] {
+				short := ""
+				for _, n := range order {
+					if pre == n || strings.HasPrefix(pre, n+"-") {
+						short = n
+						break
+					}
+				}
+				if short == "" {
+					if s := hostArchiveShort.FindStringSubmatch(pre + "-"); s != nil {
+						short = s[1]
+					} else if strings.ContainsAny(pre, "$*?[{%") {
+						unjudged = true
+						continue
+					}
+				}
+				if len(names[short]) > 0 && !names[short][r.Name] {
 					continue
 				}
 				note(m[2]+"-"+m[3], f, i)
 			}
 		}
 	}
-	return out
+	return out, unjudged
 }
 
 // onHostAcceptance: a repo that writes a Linux host archive unpacks and runs it on that host in a
@@ -80,8 +99,14 @@ func onHostAcceptance(r *Repo) []Finding {
 		r.unjudged["on-host"] = true
 		return nil
 	}
-	names, _ := productNames(string(b))
-	hosts := r.hostArchives(names)
+	names, order := productNames(string(b))
+	hosts, unjudged := r.hostArchives(names, order)
+	if unjudged {
+		if r.unjudged == nil {
+			r.unjudged = map[string]bool{}
+		}
+		r.unjudged["on-host"] = true
+	}
 	var hs []string
 	for h := range hosts {
 		if h == "" || strings.HasPrefix(h, "linux-") {

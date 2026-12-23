@@ -382,7 +382,8 @@ or whose linux-arm64 archive has no
 .Ql on-host
 row on
 .Ql ubuntu-24.04-arm .
-A name in a URL, or whose literal short shipyard's product-names registers to another repo, is an archive the repo fetches, not one it writes.
+A name in a URL, or whose short (the longest registered short it begins with, else its literal one) shipyard's product-names registers to another repo, is an archive the repo fetches, not one it writes.
+A name whose short is a variable or a glob is not judged.
 riscv64 and the BSDs are not judged until shipyard has a guest action for them, and without
 .Fl -shipyard
 the rule judges nothing.

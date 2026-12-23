@@ -6,7 +6,7 @@ import (
 )
 
 func TestRuleOnHostAcceptance(t *testing.T) {
-	reg := tree(t, map[string]string{"product-names": "w dev.mavergreen.w w\nclang22 dev.mavergreen.clang22 clang-22\n"})
+	reg := tree(t, map[string]string{"product-names": "w dev.mavergreen.w w\nclang22 dev.mavergreen.clang22 clang-22\nsdk10-9 dev.mavergreen.sdk10-9 sdk\nw-dev dev.mavergreen.w-dev other\n"})
 	head := "name: release\non:\n  push:\n    branches: [main]\njobs:\n" +
 		"  version-check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
 	pr := strings.Replace(head, "    branches: [main]\njobs:", "    branches: [main]\n  pull_request:\n    branches: [main]\njobs:", 1)
@@ -53,24 +53,41 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	wantFinding(t, "a stage_host_archive.sh call with no literal host", run(head, versioned, "build/package-linux.sh", vars), "on-host-acceptance", "the linux-x86_64 host archive (build/package-linux.sh:2)")
 
 	for name, src := range map[string]string{
-		"another repo's archive, fetched":  "#!/bin/sh\ncurl -fsSLO \"$BASE/clang22-$V-linux-x86_64.tar.gz\"\n",
-		"a BSD archive waits on the guest": "#!/bin/sh\ntar -czf \"dist/w-$VER-freebsd-x86_64.tar.gz\" opt\n",
-		"a comment":                        "#!/bin/sh\n# writes dist/w-VER-linux-x86_64.tar.gz\n",
-		"a macOS standalone archive":       "#!/bin/sh\ntar -czf \"dist/w-$VER-macos-x86_64.tar.gz\" w\n",
-		"another project's amd64 archive":  "#!/bin/sh\ncurl -fsSLO \"$BASE/pandoc-$V-linux-amd64.tar.gz\"\n",
-		"a download URL":                   "#!/bin/sh\nfetch \"https://github.com/x/age/releases/download/$v/age-$v-linux-x86_64.tar.gz\" age.tgz\n",
-		"the stager's own usage line":      "#!/bin/sh\nusage='usage: stage_host_archive.sh TREE SHORT VERSION OS ARCH OUT.tar.gz'\n",
+		"another repo's archive, fetched":                "#!/bin/sh\ncurl -fsSLO \"$BASE/clang22-$V-linux-x86_64.tar.gz\"\n",
+		"a BSD archive waits on the guest":               "#!/bin/sh\ntar -czf \"dist/w-$VER-freebsd-x86_64.tar.gz\" opt\n",
+		"a comment":                                      "#!/bin/sh\n# writes dist/w-VER-linux-x86_64.tar.gz\n",
+		"a macOS standalone archive":                     "#!/bin/sh\ntar -czf \"dist/w-$VER-macos-x86_64.tar.gz\" w\n",
+		"another project's amd64 archive":                "#!/bin/sh\ncurl -fsSLO \"$BASE/pandoc-$V-linux-amd64.tar.gz\"\n",
+		"a download URL":                                 "#!/bin/sh\nfetch \"https://github.com/x/age/releases/download/$v/age-$v-linux-x86_64.tar.gz\" age.tgz\n",
+		"the stager's own usage line":                    "#!/bin/sh\nusage='usage: stage_host_archive.sh TREE SHORT VERSION OS ARCH OUT.tar.gz'\n",
+		"a registered short with a digit after a hyphen": "#!/bin/sh\ncurl -fsSLO \"$BASE/sdk10-9-$V-linux-x86_64.tar.gz\"\n",
+		"the longest registered short, another repo's":   "#!/bin/sh\ncp \"$CACHE/w-dev-$V-linux-x86_64.tar.gz\" .\n",
 	} {
 		wantNone(t, name, run(head, versioned, "build/package-linux.sh", src))
 	}
 	wantNone(t, "a test's archive", run(head, versioned, "tests/archive-test.sh", pkg))
 	for name, src := range map[string]string{
-		"its own registered short": "#!/bin/sh\ntar -czf \"dist/w-$VER-linux-x86_64.tar.gz\" opt\n",
-		"a short with a variable":  "#!/bin/sh\nasset=\"go$GO_LINE-cross-$VER-linux-x86_64.tar.gz\"\n",
-		"an unregistered short":    "#!/bin/sh\nout=\"$DIST/llvm22-dev-$VER-linux-x86_64.tar.gz\"\n",
-		"a glob":                   "#!/bin/sh\ntar -xzf dist/*-linux-x86_64.tar.gz\n",
+		"its own registered short":                     "#!/bin/sh\ntar -czf \"dist/w-$VER-linux-x86_64.tar.gz\" opt\n",
+		"a short that only begins with another repo's": "#!/bin/sh\nout=\"$DIST/clang22x-$VER-linux-x86_64.tar.gz\"\n",
+		"an unregistered short":                        "#!/bin/sh\nout=\"$DIST/llvm22-dev-$VER-linux-x86_64.tar.gz\"\n",
 	} {
 		wantFinding(t, name, run(head, versioned, "build/package-linux.sh", src), "on-host-acceptance", "the linux-x86_64 host archive")
+	}
+	// A name whose short is a variable or a glob may be this repo's archive or another's: unjudged, so
+	// neither a finding nor an unused grandfather or deviation.
+	for name, src := range map[string]string{
+		"a short with a variable":    "#!/bin/sh\nasset=\"go$GO_LINE-cross-$VER-linux-x86_64.tar.gz\"\n",
+		"a short that is a variable": "#!/bin/sh\ntar -czf \"dist/$SHORT-$V-linux-x86_64.tar.gz\" opt\n",
+		"a glob":                     "#!/bin/sh\ntar -xzf dist/*-linux-x86_64.tar.gz\n",
+	} {
+		r := repo(head, versioned, "build/package-linux.sh", src)
+		wantNone(t, name, onHostAcceptance(r))
+		if !r.unjudged["on-host"] {
+			t.Errorf("%s: want on-host unjudged", name)
+		}
+	}
+	if r := repo(head, versioned, "build/package-linux.sh", pkg); len(onHostAcceptance(r)) != 1 || r.unjudged["on-host"] {
+		t.Errorf("a literal short is judged")
 	}
 	wantFinding(t, "in a workflow too", run(head+"  pack:\n    runs-on: ubuntu-latest\n    steps:\n      - run: tar -czf \"dist/w-$V-linux-x86_64.tar.gz\" opt\n", versioned),
 		"on-host-acceptance", "(.github/workflows/release.yml:13)")
