@@ -338,6 +338,22 @@ A runs-on expression counts as macOS when one of its literals names it; one with
 .Ql info:
 line, which never fails the check.
 A repo named in shipyard's conventions-grandfathered stays a warning when the rule becomes an error.
+.It Ql fetches-pinned
+A build, test or workflow script that fetches whatever release is newest, such as
+.Ql gh release download
+with no tag, a
+.Pa releases/latest
+URL,
+.Ql @latest
+or an image's
+.Ql :latest ,
+with no declared
+.Ql unpinned:<path>
+deviation.
+This repo's own
+.Pa https://github.com/Mavergreen/<this-repo>/releases/latest/download/install.sh
+is no finding: that one-liner installs the newest release by design, and nothing fetches it in CI.
+Another repo's, or another asset's, still is.
 .El
 .Pp
 Among its Renovate rules:

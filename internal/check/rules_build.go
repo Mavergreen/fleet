@@ -144,9 +144,23 @@ func fetchesPinned(r *Repo) []Finding {
 		return nil
 	}
 	var out []Finding
+	// A repo's own install one-liner installs the newest release by design, and nothing fetches it in CI
+	// (QUEUE 346): this repo's own URL, exactly, is taken out of each line before it is matched.
+	var own *regexp.Regexp
+	if r.Name != "" {
+		own = regexp.MustCompile(`https://github\.com/Mavergreen/` + regexp.QuoteMeta(r.Name) +
+			`/releases/lates[t]/download/install\.sh([^A-Za-z0-9_./-]|$)`)
+	}
 	for _, f := range r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt", "*.bats", "Dockerfile*", "*/Dockerfile*") {
 		ls := r.liveLines(f, true)
-		i := firstLine(ls, unpinnedFetch)
+		probe := ls
+		if own != nil {
+			probe = make([]string, len(ls))
+			for j, l := range ls {
+				probe[j] = own.ReplaceAllString(l, "${1}")
+			}
+		}
+		i := firstLine(probe, unpinnedFetch)
 		if i < 0 || r.deviated("unpinned", f) {
 			continue
 		}

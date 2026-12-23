@@ -127,6 +127,33 @@ func TestRuleFetchesPinned(t *testing.T) {
 	wantNone(t, "a nested CMakeLists.txt", fetchesPinned(pkgRepo(t, ciOK, versioned, "a/CMakeLists.txt", "FROM alpine:"+latest+"\n")))
 	wantNone(t, "declared", fetchesPinned(pkgRepo(t, ciOK, devs("unpinned:build/f.sh: a reason"), "build/f.sh", "gh release download -R o/r\n")))
 	wantNone(t, "a .md is not read", fetchesPinned(pkgRepo(t, ciOK, versioned, "README.md", "gh release download -R o/r\n")))
+
+	// spec: man/mavergreen-fleet.1 "fetches-pinned" -- a repo's own install one-liner installs the newest release by design and
+	// nothing fetches it in CI, so this repo's own releases/latest/download/install.sh is no finding; nothing else is
+	own := "https://github.com/Mavergreen/claude-code/releases/" + latest + "/download/install.sh"
+	named := func(name, file, body string) []Finding {
+		r := pkgRepo(t, ciOK, versioned, file, body)
+		r.Name = name
+		return fetchesPinned(r)
+	}
+	for _, l := range []string{
+		"echo 'curl -fsSL " + own + " | sh' >&2",
+		"CURL='curl -fsSL " + own + " | sh'",
+		"curl -fsSL " + own + " | sh -s -- --pkg",
+	} {
+		wantNone(t, "own one-liner: "+l, named("claude-code", "packaging/install.sh", "#!/bin/sh\n"+l+"\n"))
+	}
+	for _, c := range []struct{ name, l string }{
+		{"claude-code", "curl -fsSL https://github.com/Mavergreen/pi/releases/" + latest + "/download/install.sh | sh"},
+		{"pi", "curl -fsSL " + own + " | sh"},
+		{"claude-code", "curl -fsSL https://github.com/Mavergreen/claude-code/releases/" + latest + "/download/install.sh.sig -o s"},
+		{"claude-code", "curl -fsSL https://github.com/Mavergreen/claude-code/releases/" + latest + "/download/claude-code.pkg -o p"},
+		{"claude-code", "curl -fsSL https://github.com/Other/claude-code/releases/" + latest + "/download/install.sh | sh"},
+		{"claude-code", "curl -fsSL " + own + " | sh; curl -fsSL https://github.com/Mavergreen/pi/releases/" + latest + " -o x"},
+		{"", "curl -fsSL https://github.com/Mavergreen//releases/" + latest + "/download/install.sh | sh"},
+	} {
+		wantFinding(t, c.name+": "+c.l, named(c.name, "build/f.sh", "#!/bin/sh\n"+c.l+"\n"), "fetches-pinned", "fetches whatever release is newest")
+	}
 }
 
 func TestRuleNotesReachRelease(t *testing.T) {
