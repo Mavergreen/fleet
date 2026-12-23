@@ -354,10 +354,10 @@ This repo's own
 .Pa https://github.com/Mavergreen/<this-repo>/releases/latest/download/install.sh
 is no finding: that one-liner installs the newest release by design, and nothing fetches it in CI.
 Another repo's, or another asset's, still is.
-.El
-.Pp
-Among its Renovate rules:
-.Bl -tag -width Ds
+Nor are the lines between one pair of shipyard's shared-launcher markers, which
+.Ql shared-launcher-canonical
+holds to shipyard's template, whose deviation shipyard declares once;
+a marker without its pair exempts nothing.
 .It Ql shared-launcher-canonical
 A tracked shell script outside
 .Pa tests/
@@ -373,6 +373,10 @@ Splice the region with
 .Pa shared-launcher-splice.sh ,
 or declare
 .Ql shared-launcher-template:<path> .
+.El
+.Pp
+Among its Renovate rules:
+.Bl -tag -width Ds
 .It Ql renovate-extract-literal
 A custom manager on the
 .Ql github-releases ,

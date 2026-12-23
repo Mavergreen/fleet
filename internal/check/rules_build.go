@@ -153,11 +153,17 @@ func fetchesPinned(r *Repo) []Finding {
 	}
 	for _, f := range r.sources("*.sh", "*.yml", "*.yaml", "*.cmake", "CMakeLists.txt", "*.bats", "Dockerfile*", "*/Dockerfile*") {
 		ls := r.liveLines(f, true)
-		probe := ls
+		probe := append([]string(nil), ls...)
 		if own != nil {
-			probe = make([]string, len(ls))
 			for j, l := range ls {
 				probe[j] = own.ReplaceAllString(l, "${1}")
+			}
+		}
+		// spec: man/mavergreen-fleet.1 "fetches-pinned" -- shipyard's shared-launcher region is the template's, which
+		// shared-launcher-canonical proves and shipyard declares unpinned once; an unmatched marker exempts nothing
+		if lb, le, ok := slRegion(strings.Split(strings.TrimSuffix(string(r.read(f)), "\n"), "\n")); ok {
+			for j := lb; j <= le && j < len(probe); j++ {
+				probe[j] = ""
 			}
 		}
 		i := firstLine(probe, unpinnedFetch)

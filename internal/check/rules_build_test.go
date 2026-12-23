@@ -1,6 +1,9 @@
 package check
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRuleLauncherOnly(t *testing.T) {
 	sh := func(body string) []Finding { return launcherOnly(pkgRepo(t, ciOK, versioned, "build/b.sh", body)) }
@@ -153,6 +156,32 @@ func TestRuleFetchesPinned(t *testing.T) {
 		{"", "curl -fsSL https://github.com/Mavergreen//releases/" + latest + "/download/install.sh | sh"},
 	} {
 		wantFinding(t, c.name+": "+c.l, named(c.name, "build/f.sh", "#!/bin/sh\n"+c.l+"\n"), "fetches-pinned", "fetches whatever release is newest")
+	}
+
+	// spec: man/mavergreen-fleet.1 "fetches-pinned" -- the lines between one pair of shipyard's shared-launcher markers are the
+	// template's (shared-launcher-canonical proves it), whose unpinned deviation shipyard declares once
+	region := "echo 'curl -fsSL https://github.com/@REPO@/releases/" + latest + "/download/install.sh | sh' >&2"
+	inst := func(lines ...string) []Finding {
+		return fetchesPinned(pkgRepo(t, ciOK, versioned, "install.sh", "#!/bin/sh\n"+strings.Join(lines, "\n")+"\n"))
+	}
+	wantNone(t, "an unpinned fetch inside the markers", inst(slBegin, region, slEnd))
+	for _, c := range []struct {
+		what  string
+		lines []string
+		line  int
+	}{
+		{"an unpinned fetch after the region", []string{slBegin, slEnd, region}, 4},
+		{"an unpinned fetch before the region", []string{region, slBegin, slEnd}, 2},
+		{"an unmatched begin marker", []string{slBegin, region}, 3},
+		{"an unmatched end marker", []string{region, slEnd}, 2},
+		{"two begin markers", []string{slBegin, region, slBegin, slEnd}, 3},
+		{"the end marker before the begin", []string{slEnd, region, slBegin}, 3},
+	} {
+		fs := inst(c.lines...)
+		wantFinding(t, c.what, fs, "fetches-pinned", "fetches whatever release is newest")
+		if len(fs) != 1 || fs[0].Line != c.line {
+			t.Errorf("%s: want one finding at line %d, got %v", c.what, c.line, fs)
+		}
 	}
 }
 

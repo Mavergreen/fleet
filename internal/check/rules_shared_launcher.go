@@ -112,3 +112,22 @@ func slFile(f string, lines []string, tmpl string, want []string) []Finding {
 	}
 	return append(out, one(lb+n, fmt.Sprintf("%s's shared-launcher region is not shipyard's template: line %d has %s where the template has %s", f, lb+n+1, at(have), at(want)))...)
 }
+
+// slRegion is the line indexes of a file's one shared-launcher region, begin and end marker
+// included, read by the markers' fixed spelling so it needs no template; ok is false unless there is
+// exactly one begin marker and, after it, exactly one end marker.
+func slRegion(lines []string) (lb, le int, ok bool) {
+	var begins, ends []int
+	for i, l := range lines {
+		switch {
+		case l == slMention+"begin" || strings.HasPrefix(l, slMention+"begin "):
+			begins = append(begins, i)
+		case l == slMention+"end" || strings.HasPrefix(l, slMention+"end "):
+			ends = append(ends, i)
+		}
+	}
+	if len(begins) != 1 || len(ends) != 1 || ends[0] < begins[0] {
+		return 0, 0, false
+	}
+	return begins[0], ends[0], true
+}
