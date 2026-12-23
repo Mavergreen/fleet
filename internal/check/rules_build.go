@@ -144,8 +144,8 @@ func fetchesPinned(r *Repo) []Finding {
 		return nil
 	}
 	var out []Finding
-	// A repo's own install one-liner installs the newest release by design, and nothing fetches it in CI
-	// (QUEUE 346): this repo's own URL, exactly, is taken out of each line before it is matched.
+	// A repo's own install one-liner installs the newest release by design, and nothing fetches it in CI,
+	// so this repo's own URL, exactly, is taken out of each line before it is matched.
 	var own *regexp.Regexp
 	if r.Name != "" {
 		own = regexp.MustCompile(`https://github\.com/Mavergreen/` + regexp.QuoteMeta(r.Name) +
