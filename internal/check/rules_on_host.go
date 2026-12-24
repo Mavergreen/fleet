@@ -23,6 +23,8 @@ var (
 	stageHostHost    = regexp.MustCompile(`\s["']?(linux|freebsd|netbsd|openbsd)["']?\s+["']?(x86_64|arm64|riscv64)["']?(\s|$)`)
 	shipyardGuest    = regexp.MustCompile(`^Mavergreen/shipyard/\.github/actions/guest@`)
 	matrixKeyOnly    = regexp.MustCompile(`^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$`)
+	ghExpr           = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	fdDup            = regexp.MustCompile(`[0-9]*[<>]&[0-9-]`)
 )
 
 type hostEvidence struct {
@@ -88,8 +90,10 @@ func (r *Repo) hostArchives(names map[string]map[string]bool, order []string) (m
 // on-host-smoke.sh in its own script, and the OS-ARCH rows those smoke steps run, each arch as a host archive spells
 // it. A smoke step's os and arch are each a literal or a bare ${{ matrix.KEY }}, expanded over the job's matrix as
 // GitHub does: the product of the KEY lists, less every exclude entry that names those values, plus every include
-// entry that gives both. Anything else (another expression, a key the matrix lacks) is loose: the step's rows
-// cannot be read, so they are not counted.
+// entry that gives both; an exclude entry removes every combination matching all the keys it names, as GitHub's
+// does. Anything else (another expression, a key the matrix lacks, a smoke step or job that runs only if, or that
+// may fail, a script that is more than the smoke's one command) is loose: the step's rows cannot be trusted, so
+// they are not counted.
 func onHostRows(job *yaml.Node) (guest, smoke bool, rows map[string]bool, loose []string) {
 	rows = map[string]bool{}
 	norm := func(a string) string {
@@ -102,6 +106,7 @@ func onHostRows(job *yaml.Node) (guest, smoke bool, rows map[string]bool, loose 
 		return a
 	}
 	m := get(get(job, "strategy"), "matrix")
+	combos := matrixCombos(m, &loose)
 	steps := get(job, "steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return
@@ -112,10 +117,19 @@ func onHostRows(job *yaml.Node) (guest, smoke bool, rows map[string]bool, loose 
 		}
 		guest = true
 		with := get(st, "with")
-		if !strings.Contains(text(get(with, "script")), "on-host-smoke.sh") {
+		script := text(get(with, "script"))
+		if !strings.Contains(script, "on-host-smoke.sh") {
 			continue
 		}
 		smoke = true
+		if g := smokeGate(st); g != "" {
+			loose = append(loose, "a guest step that runs on-host-smoke.sh has "+g+", so its row can pass without the smoke passing; drop it")
+			continue
+		}
+		if !smokeCommand(script) {
+			loose = append(loose, "a guest step's script: "+strconv.Quote(strings.TrimSpace(script))+" is not exactly one command running on-host-smoke.sh (sh or bash and its path, or the path, then its arguments, nothing after them), so the row can pass without the smoke passing")
+			continue
+		}
 		osv, archv := text(get(with, "os")), text(get(with, "arch"))
 		// each of os and arch: a literal (key "") or a matrix key
 		var keys [2]string
@@ -144,42 +158,21 @@ func onHostRows(job *yaml.Node) (guest, smoke bool, rows map[string]bool, loose 
 			}
 			return v.Value, true
 		}
-		lists := [2][]string{}
-		for n := range keys {
-			if keys[n] == "" {
-				lists[n] = []string{lits[n]}
-			} else {
-				lists[n] = scalars(get(m, keys[n]))
-			}
-		}
-		var excl [][2]string
-		if ex := get(m, "exclude"); ex != nil && ex.Kind == yaml.SequenceNode {
-			for _, e := range ex.Content {
-				o, ok0 := val(e, 0)
-				a, ok1 := val(e, 1)
-				if keys[0] == "" {
-					o, ok0 = "", false
-				}
-				if keys[1] == "" {
-					a, ok1 = "", false
-				}
-				if !ok0 && !ok1 {
-					continue
-				}
-				excl = append(excl, [2]string{o, a})
-			}
-		}
 		found := false
-		for _, o := range lists[0] {
-		next:
-			for _, a := range lists[1] {
-				for _, e := range excl {
-					// an exclude entry names a combination by the keys it gives; one it leaves out matches any value
-					if (e[0] == "" || e[0] == o) && (e[1] == "" || e[1] == a) {
-						continue next
-					}
+		for _, c := range combos {
+			var ov [2]string
+			ok := true
+			for n := range keys {
+				if keys[n] == "" {
+					ov[n] = lits[n]
+				} else if v, has := c[keys[n]]; has && !strings.HasPrefix(v, "\x00") {
+					ov[n] = v
+				} else {
+					ok = false
 				}
-				rows[o+"-"+norm(a)] = true
+			}
+			if ok {
+				rows[ov[0]+"-"+norm(ov[1])] = true
 				found = true
 			}
 		}
@@ -198,6 +191,116 @@ func onHostRows(job *yaml.Node) (guest, smoke bool, rows map[string]bool, loose 
 		}
 	}
 	return
+}
+
+// smokeGate says what lets a step pass without running to success: an if:, or a continue-on-error: other than
+// false.
+func smokeGate(n *yaml.Node) string {
+	if get(n, "if") != nil {
+		return "an if:"
+	}
+	return mayFail(n)
+}
+
+// mayFail names a continue-on-error: other than false, which makes a failing step or job count as passed.
+func mayFail(n *yaml.Node) string {
+	if c := get(n, "continue-on-error"); c != nil && !(c.Kind == yaml.ScalarNode && c.Value == "false") {
+		return "continue-on-error: " + strings.TrimSpace(nodeText(c))
+	}
+	return ""
+}
+
+// statusCheck finds a status function that lets a job run when a job it needs was skipped.
+var statusCheck = regexp.MustCompile(`\b(always|cancelled|failure)\s*\(`)
+
+// smokeCommand: a guest step's script is exactly one command, sh or bash and a path ending /on-host-smoke.sh (or
+// that path itself) then its arguments, with nothing that could run past or mask its status: no other line, and
+// no ;, & or | outside a ${{ }} expression (a redirection such as 2>&1 is no command).
+func smokeCommand(script string) bool {
+	s := strings.TrimSpace(script)
+	if strings.ContainsAny(s, "\n\r") {
+		return false
+	}
+	flat := fdDup.ReplaceAllString(ghExpr.ReplaceAllString(s, "x"), ">x")
+	if strings.ContainsAny(flat, ";&|") {
+		return false
+	}
+	w := strings.Fields(flat)
+	if len(w) > 0 && (w[0] == "sh" || w[0] == "bash") {
+		w = w[1:]
+	}
+	return len(w) > 0 && strings.HasSuffix(strings.Trim(w[0], `"'`), "/on-host-smoke.sh")
+}
+
+// matrixCombos expands a strategy.matrix the way GitHub does before include: the product of its key lists, less
+// every exclude entry that matches a combination on all the keys it names. A key whose values cannot be read (an
+// expression) has one opaque value, marked by a leading NUL; an exclude entry that names such a key is loose.
+func matrixCombos(m *yaml.Node, loose *[]string) []map[string]string {
+	combos := []map[string]string{{}}
+	if m == nil || m.Kind != yaml.MappingNode {
+		return combos
+	}
+	canon := func(v *yaml.Node) string {
+		if v.Kind == yaml.ScalarNode {
+			if strings.Contains(v.Value, "${{") {
+				return "\x00" + v.Value
+			}
+			return v.Value
+		}
+		return nodeText(v)
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k, v := m.Content[i].Value, m.Content[i+1]
+		if k == "include" || k == "exclude" {
+			continue
+		}
+		var vals []string
+		if v.Kind == yaml.SequenceNode {
+			for _, e := range v.Content {
+				vals = append(vals, canon(e))
+			}
+		} else {
+			vals = []string{canon(v)}
+		}
+		var next []map[string]string
+		for _, c := range combos {
+			for _, x := range vals {
+				d := map[string]string{k: x}
+				for ck, cv := range c {
+					d[ck] = cv
+				}
+				next = append(next, d)
+			}
+		}
+		combos = next
+	}
+	ex := get(m, "exclude")
+	if ex == nil || ex.Kind != yaml.SequenceNode {
+		return combos
+	}
+	for _, e := range ex.Content {
+		if e.Kind != yaml.MappingNode {
+			continue
+		}
+		var kept []map[string]string
+	combo:
+		for _, c := range combos {
+			for i := 0; i+1 < len(e.Content); i += 2 {
+				k := e.Content[i].Value
+				v, has := c[k]
+				if has && strings.HasPrefix(v, "\x00") {
+					*loose = append(*loose, "an exclude entry names "+k+", whose values are an expression the rule cannot read")
+					return combos
+				}
+				if !has || v != canon(e.Content[i+1]) {
+					kept = append(kept, c)
+					continue combo
+				}
+			}
+		}
+		combos = kept
+	}
+	return combos
 }
 
 // onHostAcceptance: a repo that writes a host archive runs it on that host before it publishes, in a release.yml
@@ -260,6 +363,17 @@ func onHostAcceptance(r *Repo) []Finding {
 			}
 		}
 		guest, smoke, rows, loose = onHostRows(job)
+		// a job whose needs were skipped is skipped too (GitHub's jobs.<id>.if), unless its if: calls always(), cancelled() or failure()
+		if c := get(job, "if"); c != nil && smoke {
+			for _, p := range pubs {
+				if statusCheck.MatchString(text(get(get(jobs, p), "if"))) {
+					loose = append(loose, "on-host has an if:, and "+p+"'s if: runs it past a skipped on-host, so a release can publish with no row run; drop one")
+				}
+			}
+		}
+		if g := mayFail(job); g != "" && smoke {
+			loose = append(loose, "on-host has "+g+", so a release can publish past a failing row; drop it")
+		}
 	}
 	for _, h := range hs {
 		if r.deviated("on-host", h) {

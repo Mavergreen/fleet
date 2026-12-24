@@ -435,9 +435,44 @@ and
 .Ql arch ,
 each a literal or a bare
 .Ql ${{ matrix.KEY }} ,
-expanded over the job's matrix as GitHub does, its
+expanded over the job's matrix as GitHub does, each
 .Ql exclude
-entries honoured; any other expression is a finding.
+entry removing the combinations that match every key it names; any other expression is a finding.
+The step's
+.Ql script
+must be exactly one command:
+.Ql sh
+or
+.Ql bash
+and a path ending
+.Pa /on-host-smoke.sh ,
+or that path, then its arguments, with no other line and no
+.Ql ; ,
+.Ql &
+or
+.Ql |
+outside a
+.Ql ${{ }}
+expression.
+A smoke step with an
+.Ql if
+or a
+.Ql continue-on-error
+other than false is a finding, as is an
+.Ql on-host
+job with such a
+.Ql continue-on-error ,
+or with an
+.Ql if
+when a publish job's
+.Ql if
+calls
+.Ql always() ,
+.Ql cancelled()
+or
+.Ql failure() ,
+which run it past a skipped
+.Ql on-host .
 A
 .Pa stage_host_archive.sh
 call whose OS and arch are not spelled out is a finding of its own, keyed

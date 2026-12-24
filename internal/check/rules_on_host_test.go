@@ -110,6 +110,84 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	lit := "  on-host:\n    needs: [version-check]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n        with:\n          os: openbsd\n          arch: amd64\n          script: sh s/on-host-smoke.sh --sums S dist/w-1-openbsd-x86_64.tar.gz -- w\n"
 	obsd := "#!/bin/sh\ntar -czf \"dist/w-$VER-openbsd-x86_64.tar.gz\" opt\n"
 	wantNone(t, "a guest step's literal os and arch are its row", run(head+lit+publish, versioned, "build/package.sh", obsd))
+	// A smoke step or job that can pass without the smoke passing counts no row, and a script is the smoke's one command.
+	litStep := "      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n"
+	litScript := "          script: sh s/on-host-smoke.sh --sums S dist/w-1-openbsd-x86_64.tar.gz -- w\n"
+	for name, c := range map[string]struct{ old, new, want string }{
+		"a smoke step with if: false":              {litStep, litStep + "        if: false\n", "a guest step that runs on-host-smoke.sh has an if:"},
+		"a smoke step with if: success()":          {litStep, litStep + "        if: success()\n", "a guest step that runs on-host-smoke.sh has an if:"},
+		"a smoke step that may fail":               {litStep, litStep + "        continue-on-error: true\n", "has continue-on-error: true"},
+		"a smoke step that may fail by expression": {litStep, litStep + "        continue-on-error: ${{ matrix.os == 'openbsd' }}\n", "has continue-on-error: ${{ matrix.os == 'openbsd' }}"},
+		"a smoke whose status is dropped":          {litScript, "          script: sh s/on-host-smoke.sh --sums S dist/w-1-openbsd-x86_64.tar.gz -- w || true\n", "is not exactly one command running on-host-smoke.sh"},
+		"a smoke followed by another command":      {litScript, "          script: sh s/on-host-smoke.sh -- w; true\n", "is not exactly one command"},
+		"a smoke sent to the background":           {litScript, "          script: sh s/on-host-smoke.sh -- w &\n", "is not exactly one command"},
+		"a smoke piped away":                       {litScript, "          script: sh s/on-host-smoke.sh -- w | cat\n", "is not exactly one command"},
+		"a smoke only named":                       {litScript, "          script: echo on-host-smoke.sh\n", "is not exactly one command"},
+		"a smoke inside a substitution":            {litScript, "          script: echo $(sh s/on-host-smoke.sh -- w)\n", "is not exactly one command"},
+		"a smoke with a line after it":             {litScript, "          script: |\n            sh s/on-host-smoke.sh -- w\n            true\n", "is not exactly one command"},
+		"a smoke with a line before it":            {litScript, "          script: |\n            false\n            sh s/on-host-smoke.sh -- w\n", "is not exactly one command"},
+		"a smoke named by another script":          {litScript, "          script: sh run-on-host-smoke.sh.sh\n", "is not exactly one command"},
+		"an on-host job that may fail":             {"    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    continue-on-error: true\n", "on-host has continue-on-error: true, so a release can publish past a failing row"},
+	} {
+		y := strings.Replace(lit, c.old, c.new, 1)
+		if y == lit {
+			t.Fatalf("%s: the fixture did not change", name)
+		}
+		fs := run(head+y+publish, versioned, "build/package.sh", obsd)
+		wantFinding(t, name, fs, "on-host-acceptance", c.want)
+		if len(fs) != 1 || fs[0].Warn {
+			t.Errorf("%s: want one error, got %v", name, fs)
+		}
+	}
+	for name, script := range map[string]string{
+		"bash and the smoke":                              "bash s/on-host-smoke.sh -- w",
+		"the smoke's own path":                            "./s/on-host-smoke.sh -- w",
+		"a quoted directory":                              "sh \"$SHIPYARD_SCRIPTS\"/on-host-smoke.sh -- w",
+		"an expression holding ||":                        "sh s/on-host-smoke.sh dist/w-${{ matrix.v || '1' }}-openbsd-x86_64.tar.gz -- w",
+		"one line in a block scalar":                      "|\n            sh s/on-host-smoke.sh -- w",
+		"a smoke whose output is sent away, both streams": "sh s/on-host-smoke.sh -- w > out.log 2>&1",
+		"output sent to a file":                           "sh s/on-host-smoke.sh -- w > out.log",
+	} {
+		wantNone(t, name, run(head+strings.Replace(lit, litScript, "          script: "+script+"\n", 1)+publish, versioned, "build/package.sh", obsd))
+	}
+	wantNone(t, "a smoke step that may not fail", run(head+strings.Replace(lit, litStep, litStep+"        continue-on-error: false\n", 1)+publish, versioned, "build/package.sh", obsd))
+	// A skipped on-host skips publish, which needs it, unless publish's if: runs it past a skipped need.
+	offJob := strings.Replace(lit, "    runs-on: ubuntu-24.04\n", "    if: false\n    runs-on: ubuntu-24.04\n", 1)
+	wantNone(t, "an on-host job that never runs, so nothing publishes", run(head+offJob+publish, versioned, "build/package.sh", obsd))
+	for _, cond := range []string{"always()", "${{ !cancelled() }}", "failure() || success()"} {
+		pub := strings.Replace(publish, "    uses:", "    if: "+cond+"\n    uses:", 1)
+		fs := run(head+offJob+pub, versioned, "build/package.sh", obsd)
+		wantFinding(t, "an on-host job publish runs past: "+cond, fs, "on-host-acceptance", "on-host has an if:, and publish's if: runs it past a skipped on-host")
+		if len(fs) != 1 {
+			t.Errorf("an on-host job publish runs past (%s): want one error, got %v", cond, fs)
+		}
+		wantNone(t, "publish runs past an on-host with no if: "+cond, run(head+lit+pub, versioned, "build/package.sh", obsd))
+	}
+
+	// An exclude entry removes every combination matching all the keys it names, a third dimension's too.
+	flavor := func(ex string) string {
+		return strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd, linux]\n        arch: [x86_64, riscv64]\n        flavor: [a, b]\n        exclude:\n"+ex, 1)
+	}
+	wantNone(t, "an exclude of one flavor leaves the other", run(head+flavor("          - { flavor: a }\n")+publish, versioned, "build/package.sh", bsd))
+	fs = run(head+flavor("          - { flavor: a }\n          - { flavor: b }\n")+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "an exclude of every flavor", fs, "on-host-acceptance", "on-host has no row for freebsd-x86_64")
+	if len(fs) != 2 {
+		t.Errorf("every flavor excluded: want both rows missing, got %v", fs)
+	}
+	fs = run(head+flavor("          - { os: linux, flavor: a }\n          - { os: linux, flavor: b }\n")+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "an exclude of linux in every flavor", fs, "on-host-acceptance", "on-host has no row for linux-riscv64")
+	if len(fs) != 1 {
+		t.Errorf("linux excluded in every flavor: want only riscv64's row missing, got %v", fs)
+	}
+	wantNone(t, "an exclude naming a flavor the matrix lacks", run(head+flavor("          - { os: linux, flavor: c }\n")+publish, versioned, "build/package.sh", bsd))
+	oneFlavor := strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd]\n        arch: [x86_64]\n        flavor: [a]\n        exclude:\n          - { flavor: a }\n        include:\n          - { os: linux, arch: riscv64 }\n", 1)
+	fs = run(head+oneFlavor+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "the reviewer's exclude: [{flavor: a}]", fs, "on-host-acceptance", "on-host has no row for freebsd-x86_64")
+	if len(fs) != 1 {
+		t.Errorf("exclude [{flavor: a}]: want only freebsd's row missing, got %v", fs)
+	}
+	exprFlavor := strings.Replace(flavor("          - { flavor: a }\n"), "flavor: [a, b]", "flavor: ${{ fromJSON(needs.x.outputs.f) }}", 1)
+	wantFinding(t, "an exclude naming a key the rule cannot read", run(head+exprFlavor+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "an exclude entry names flavor, whose values are an expression the rule cannot read")
 	wantFinding(t, "a BSD archive with no on-host job", run(head, versioned, "build/package.sh", obsd), "on-host-acceptance", "the openbsd-x86_64 host archive (build/package.sh:2) but .github/workflows/release.yml has no on-host job")
 	wantNone(t, "a BSD host declared", run(head, devs("on-host:openbsd-x86_64: no guest yet"), "build/package.sh", obsd))
 	vars := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" \"$OS\" \"$ARCH\" \"$OUT\"\n"
