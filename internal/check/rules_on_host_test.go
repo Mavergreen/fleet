@@ -19,6 +19,16 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 		return s + "    runs-on: " + runner + "\n    steps:\n      - run: tar -xzf dist/*.tar.gz\n"
 	}
 	publish := "  publish:\n    needs: [version-check, on-host]\n    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1\n"
+	// guestJob is an on-host job of one matrix row per OS/ARCH, each running on-host-smoke.sh in shipyard's guest.
+	guestJob := func(runner string, hosts ...string) string {
+		s := "  on-host:\n    needs: [version-check]\n    runs-on: " + runner + "\n    strategy:\n      matrix:\n        include:\n"
+		for _, h := range hosts {
+			o, a, _ := strings.Cut(h, "/")
+			s += "          - { os: " + o + ", arch: " + a + " }\n"
+		}
+		return s + "    steps:\n      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n        with:\n          os: ${{ matrix.os }}\n          arch: ${{ matrix.arch }}\n" +
+			"          script: sh .shipyard/on-host-smoke.sh --sums dist/SHA256SUMS dist/w-*-${{ matrix.os }}-${{ matrix.arch }}.tar.gz -- /opt/mavergreen/w/bin/w --version\n"
+	}
 	repo := func(release, ingredients string, more ...string) *Repo {
 		r := pkgRepo(t, release, ingredients, more...)
 		r.Name, r.Shipyard = "w", reg
@@ -33,23 +43,53 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	if len(fs) != 1 || fs[0].Path != "build/package-linux.sh" || fs[0].Line != 3 || fs[0].Warn {
 		t.Errorf("no on-host job: want one error at the archive's name, got %v", fs)
 	}
-	ok := head + onHost("", "ubuntu-latest") + publish
+	ok := head + guestJob("ubuntu-latest", "linux/x86_64") + publish
 	wantNone(t, "an on-host job publish needs", run(ok, versioned, "build/package-linux.sh", pkg))
+	fs = run(head+onHost("", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg)
+	wantFinding(t, "a linux row on the runner itself", fs, "on-host-acceptance", "on-host runs no step in shipyard's guest action")
+	wantFinding(t, "a linux row with no smoke", fs, "on-host-acceptance", "on-host never runs shipyard's on-host-smoke.sh")
+	if len(fs) != 1 || !fs[0].Warn {
+		t.Errorf("a linux-x86_64 row on the runner: want one warning (warning-first), got %v", fs)
+	}
 	wantFinding(t, "publish does not need it", run(head+onHost("", "ubuntu-latest")+strings.Replace(publish, ", on-host]", "]", 1), versioned, "build/package-linux.sh", pkg),
 		"on-host-acceptance", "publish job (publish) does not need on-host")
 
 	// That a pull request runs on-host is publish-needs-on-pr's, as for every job publish needs.
-	wantNone(t, "publish-only on a PR is another rule's", run(pr+onHost("needs.version-check.outputs.publish == 'yes'", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg))
+	wantNone(t, "publish-only on a PR is another rule's", run(pr+strings.Replace(guestJob("ubuntu-latest", "linux/x86_64"), "    runs-on:", "    if: needs.version-check.outputs.publish == 'yes'\n    runs-on:", 1)+publish, versioned, "build/package-linux.sh", pkg))
 
 	arm := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" linux arm64 \"dist/w-$VER-linux-arm64.tar.gz\"\n"
 	wantFinding(t, "an arm64 archive off the native runner", run(ok, versioned, "build/package-linux.sh", arm), "on-host-acceptance", "on-host runs no row on ubuntu-24.04-arm")
-	wantNone(t, "an arm64 archive on the native runner", run(head+onHost("", "${{ matrix.runner }}")+"    strategy:\n      matrix:\n        runner: [ubuntu-latest, ubuntu-24.04-arm]\n"+publish, versioned, "build/package-linux.sh", arm))
+	wantNone(t, "an arm64 archive on the native runner", run(head+strings.Replace(guestJob("${{ matrix.runner }}", "linux/arm64"), "          - { os: linux, arch: arm64 }", "          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }", 1)+publish, versioned, "build/package-linux.sh", arm))
+
+	// riscv64 and the BSDs: every requirement fails, since no family release carried them before.
+	bsd := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" freebsd x86_64 \"dist/w-$VER-freebsd-x86_64.tar.gz\"\n" +
+		"sh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" linux riscv64 \"dist/w-$VER-linux-riscv64.tar.gz\"\n"
+	wantNone(t, "a guest row for each", run(head+guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64")+publish, versioned, "build/package.sh", bsd))
+	wantNone(t, "a BSD row spelled as the guest spells it", run(head+guestJob("ubuntu-24.04", "freebsd/amd64", "linux/riscv64")+publish, versioned, "build/package.sh", bsd))
+	wantNone(t, "rows as the product of os and arch lists", run(head+strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd, linux]\n        arch: [x86_64, riscv64]\n", 1)+publish, versioned, "build/package.sh", bsd))
+	fs = run(head+guestJob("ubuntu-24.04", "freebsd/x86_64")+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "no row for riscv64", fs, "on-host-acceptance", "on-host has no row for linux-riscv64: a strategy.matrix.include entry with os: linux and arch: riscv64")
+	if len(fs) != 1 || fs[0].Warn {
+		t.Errorf("no row for riscv64: want one error, got %v", fs)
+	}
+	noGuest := strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n        with:\n          os: ${{ matrix.os }}\n          arch: ${{ matrix.arch }}\n          script:", "      - run:", 1)
+	fs = run(head+noGuest+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "a BSD row outside the guest", fs, "on-host-acceptance", "on-host runs no step in shipyard's guest action")
+	if len(fs) != 2 || fs[0].Warn || fs[1].Warn {
+		t.Errorf("rows outside the guest: want an error per host, got %v", fs)
+	}
+	noSmoke := strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "sh .shipyard/on-host-smoke.sh --sums dist/SHA256SUMS", "tar -xzf", 1)
+	wantFinding(t, "a BSD row that never runs the smoke", run(head+noSmoke+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "on-host never runs shipyard's on-host-smoke.sh")
+	lit := "  on-host:\n    needs: [version-check]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n        with:\n          os: openbsd\n          arch: amd64\n          script: sh s/on-host-smoke.sh --sums S dist/w-1-openbsd-x86_64.tar.gz -- w\n"
+	obsd := "#!/bin/sh\ntar -czf \"dist/w-$VER-openbsd-x86_64.tar.gz\" opt\n"
+	wantNone(t, "a guest step's literal os and arch are its row", run(head+lit+publish, versioned, "build/package.sh", obsd))
+	wantFinding(t, "a BSD archive with no on-host job", run(head, versioned, "build/package.sh", obsd), "on-host-acceptance", "the openbsd-x86_64 host archive (build/package.sh:2) but .github/workflows/release.yml has no on-host job")
+	wantNone(t, "a BSD host declared", run(head, devs("on-host:openbsd-x86_64: no guest yet"), "build/package.sh", obsd))
 	vars := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" \"$OS\" \"$ARCH\" \"$OUT\"\n"
 	wantFinding(t, "a stage_host_archive.sh call with no literal host", run(head, versioned, "build/package-linux.sh", vars), "on-host-acceptance", "the linux-x86_64 host archive (build/package-linux.sh:2)")
 
 	for name, src := range map[string]string{
 		"another repo's archive, fetched":                "#!/bin/sh\ncurl -fsSLO \"$BASE/clang22-$V-linux-x86_64.tar.gz\"\n",
-		"a BSD archive waits on the guest":               "#!/bin/sh\ntar -czf \"dist/w-$VER-freebsd-x86_64.tar.gz\" opt\n",
 		"a comment":                                      "#!/bin/sh\n# writes dist/w-VER-linux-x86_64.tar.gz\n",
 		"a macOS standalone archive":                     "#!/bin/sh\ntar -czf \"dist/w-$VER-macos-x86_64.tar.gz\" w\n",
 		"another project's amd64 archive":                "#!/bin/sh\ncurl -fsSLO \"$BASE/pandoc-$V-linux-amd64.tar.gz\"\n",
