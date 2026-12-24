@@ -411,26 +411,44 @@ It warns until it becomes an error.
 excuses one allowance, and shipyard's conventions-grandfathered key is
 .Ql skipped-need .
 .It Ql on-host-acceptance
-A repo whose own sources write a Linux host archive, named
-.Ql SHORT-VERSION-linux-ARCH.tar.gz
-or made by a
+A repo whose own sources write a host archive, named
+.Ql SHORT-VERSION-OS-ARCH.tar.gz
+(OS linux, freebsd, netbsd or openbsd; ARCH x86_64, arm64 or riscv64) or made by a
 .Pa stage_host_archive.sh
 call, with no
 .Pa release.yml
 job named
 .Ql on-host
-that unpacks and runs it; or one whose publish job does not need
+whose row for that host runs shipyard's
+.Pa on-host-smoke.sh
+in the
+.Ql script
+of a step that uses shipyard's guest action; or one whose publish job does not need
 .Ql on-host ,
 or whose linux-arm64 archive has no
 .Ql on-host
 row on
 .Ql ubuntu-24.04-arm .
+A row is the guest step's
+.Ql os
+and
+.Ql arch ,
+each a literal or a bare
+.Ql ${{ matrix.KEY }} ,
+expanded over the job's matrix as GitHub does, its
+.Ql exclude
+entries honoured; any other expression is a finding.
+A
+.Pa stage_host_archive.sh
+call whose OS and arch are not spelled out is a finding of its own, keyed
+.Ql unspelled .
 A name in a URL, or whose short (the longest registered short it begins with, else its literal one) shipyard's product-names registers to another repo, is an archive the repo fetches, not one it writes.
-A name whose short is a variable or a glob is not judged.
-riscv64 and the BSDs are not judged until shipyard has a guest action for them, and without
+A name whose short is a variable or a glob is not judged, and without
 .Fl -shipyard
 the rule judges nothing.
 .Ql - on-host:<os>-<arch>: <reason>
+(or
+.Ql - on-host:unspelled: <reason> )
 excuses one host, and shipyard's conventions-grandfathered key is
 .Ql on-host
 with that host.

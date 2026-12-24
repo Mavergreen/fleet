@@ -47,9 +47,8 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	wantNone(t, "an on-host job publish needs", run(ok, versioned, "build/package-linux.sh", pkg))
 	fs = run(head+onHost("", "ubuntu-latest")+publish, versioned, "build/package-linux.sh", pkg)
 	wantFinding(t, "a linux row on the runner itself", fs, "on-host-acceptance", "on-host runs no step in shipyard's guest action")
-	wantFinding(t, "a linux row with no smoke", fs, "on-host-acceptance", "on-host never runs shipyard's on-host-smoke.sh")
-	if len(fs) != 1 || !fs[0].Warn {
-		t.Errorf("a linux-x86_64 row on the runner: want one warning (warning-first), got %v", fs)
+	if len(fs) != 1 || fs[0].Warn {
+		t.Errorf("a linux-x86_64 row on the runner: want one error, as for every host, got %v", fs)
 	}
 	wantFinding(t, "publish does not need it", run(head+onHost("", "ubuntu-latest")+strings.Replace(publish, ", on-host]", "]", 1), versioned, "build/package-linux.sh", pkg),
 		"on-host-acceptance", "publish job (publish) does not need on-host")
@@ -68,7 +67,7 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 	wantNone(t, "a BSD row spelled as the guest spells it", run(head+guestJob("ubuntu-24.04", "freebsd/amd64", "linux/riscv64")+publish, versioned, "build/package.sh", bsd))
 	wantNone(t, "rows as the product of os and arch lists", run(head+strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd, linux]\n        arch: [x86_64, riscv64]\n", 1)+publish, versioned, "build/package.sh", bsd))
 	fs = run(head+guestJob("ubuntu-24.04", "freebsd/x86_64")+publish, versioned, "build/package.sh", bsd)
-	wantFinding(t, "no row for riscv64", fs, "on-host-acceptance", "on-host has no row for linux-riscv64: a strategy.matrix.include entry with os: linux and arch: riscv64")
+	wantFinding(t, "no row for riscv64", fs, "on-host-acceptance", "on-host has no row for linux-riscv64 whose guest step runs on-host-smoke.sh: a strategy.matrix.include entry with os: linux and arch: riscv64")
 	if len(fs) != 1 || fs[0].Warn {
 		t.Errorf("no row for riscv64: want one error, got %v", fs)
 	}
@@ -79,14 +78,52 @@ func TestRuleOnHostAcceptance(t *testing.T) {
 		t.Errorf("rows outside the guest: want an error per host, got %v", fs)
 	}
 	noSmoke := strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "sh .shipyard/on-host-smoke.sh --sums dist/SHA256SUMS", "tar -xzf", 1)
-	wantFinding(t, "a BSD row that never runs the smoke", run(head+noSmoke+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "on-host never runs shipyard's on-host-smoke.sh")
+	wantFinding(t, "a BSD row that never runs the smoke", run(head+noSmoke+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "no guest step of on-host runs shipyard's on-host-smoke.sh in its script:")
+
+	// The smoke counts only inside a guest step's script, and a row only as that step's os and arch read it.
+	smokeBeside := strings.Replace(noSmoke, "    steps:\n", "    steps:\n      - run: echo on-host-smoke.sh\n", 1)
+	wantFinding(t, "the smoke named by another step", run(head+smokeBeside+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "no guest step of on-host runs shipyard's on-host-smoke.sh in its script:")
+	pinned := strings.Replace(strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "os: ${{ matrix.os }}", "os: freebsd", 1), "arch: ${{ matrix.arch }}\n", "arch: x86_64\n", 1)
+	fs = run(head+pinned+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "a matrix row the guest step never reads", fs, "on-host-acceptance", "on-host has no row for linux-riscv64 whose guest step runs on-host-smoke.sh")
+	if len(fs) != 1 {
+		t.Errorf("a guest step pinned to freebsd x86_64: want only riscv64's row missing, got %v", fs)
+	}
+	product := strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd, linux]\n        arch: [x86_64, riscv64]\n        exclude:\n          - { os: linux, arch: riscv64 }\n", 1)
+	fs = run(head+product+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "an excluded row", fs, "on-host-acceptance", "on-host has no row for linux-riscv64")
+	if len(fs) != 1 {
+		t.Errorf("an excluded linux-riscv64: want only its row missing, got %v", fs)
+	}
+	product = strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd, linux]\n        arch: [x86_64, riscv64]\n        exclude:\n          - { runner: ubuntu-24.04-arm }\n", 1)
+	wantNone(t, "an exclude entry that names neither os nor arch", run(head+product+publish, versioned, "build/package.sh", bsd))
+	product = strings.Replace(guestJob("ubuntu-24.04"), "        include:\n", "        os: [freebsd]\n        arch: [x86_64]\n        include:\n          - { os: linux, arch: riscv64 }\n", 1)
+	wantNone(t, "an include entry beside the product", run(head+product+publish, versioned, "build/package.sh", bsd))
+	exprOS := strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "os: ${{ matrix.os }}", "os: ${{ matrix.os || 'linux' }}", 1)
+	fs = run(head+exprOS+publish, versioned, "build/package.sh", bsd)
+	wantFinding(t, "an os the matrix cannot expand", fs, "on-host-acceptance", "a guest step's os is \"${{ matrix.os || 'linux' }}\", neither a literal nor ${{ matrix.<key> }}")
+	if len(fs) != 2 || fs[0].Warn || fs[1].Warn {
+		t.Errorf("an os expression: want an error per host, got %v", fs)
+	}
+	missingKey := strings.Replace(guestJob("ubuntu-24.04", "freebsd/x86_64", "linux/riscv64"), "os: ${{ matrix.os }}", "os: ${{ matrix.system }}", 1)
+	wantFinding(t, "a matrix key the matrix lacks", run(head+missingKey+publish, versioned, "build/package.sh", bsd), "on-host-acceptance", "name no row of the job's matrix")
 	lit := "  on-host:\n    needs: [version-check]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: Mavergreen/shipyard/.github/actions/guest@v1\n        with:\n          os: openbsd\n          arch: amd64\n          script: sh s/on-host-smoke.sh --sums S dist/w-1-openbsd-x86_64.tar.gz -- w\n"
 	obsd := "#!/bin/sh\ntar -czf \"dist/w-$VER-openbsd-x86_64.tar.gz\" opt\n"
 	wantNone(t, "a guest step's literal os and arch are its row", run(head+lit+publish, versioned, "build/package.sh", obsd))
 	wantFinding(t, "a BSD archive with no on-host job", run(head, versioned, "build/package.sh", obsd), "on-host-acceptance", "the openbsd-x86_64 host archive (build/package.sh:2) but .github/workflows/release.yml has no on-host job")
 	wantNone(t, "a BSD host declared", run(head, devs("on-host:openbsd-x86_64: no guest yet"), "build/package.sh", obsd))
 	vars := "#!/bin/sh\nsh \"$SHIPYARD_SCRIPTS/stage_host_archive.sh\" tree w \"$VER\" \"$OS\" \"$ARCH\" \"$OUT\"\n"
-	wantFinding(t, "a stage_host_archive.sh call with no literal host", run(head, versioned, "build/package-linux.sh", vars), "on-host-acceptance", "the linux-x86_64 host archive (build/package-linux.sh:2)")
+	fs = run(head+guestJob("ubuntu-latest", "linux/x86_64")+publish, versioned, "build/package-linux.sh", vars)
+	wantFinding(t, "a stage_host_archive.sh call with no literal host", fs, "on-host-acceptance", "this repo calls stage_host_archive.sh (build/package-linux.sh:2) with an OS and arch that are not spelled out")
+	if len(fs) != 1 || fs[0].Warn {
+		t.Errorf("an unspelled host: want one error even beside a linux-x86_64 row, got %v", fs)
+	}
+	rv := repo(head, versioned, "build/package-linux.sh", vars)
+	rv.Grandfathered = []string{"on-host w unspelled"}
+	if fs = onHostAcceptance(rv); len(fs) != 1 || !fs[0].Warn {
+		t.Errorf("an unspelled host, grandfathered: want one warning, got %v", fs)
+	}
+	wantNone(t, "an unspelled host declared", run(head, devs("on-host:unspelled: the matrix names it"), "build/package-linux.sh", vars))
 
 	for name, src := range map[string]string{
 		"another repo's archive, fetched":                "#!/bin/sh\ncurl -fsSLO \"$BASE/clang22-$V-linux-x86_64.tar.gz\"\n",
