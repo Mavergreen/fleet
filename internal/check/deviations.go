@@ -195,8 +195,8 @@ var consultedKeys = []string{
 var shellKeys = map[string]bool{
 	"arm64": true, "arm64-pure-go": true, "base": true, "build-equivalence": true, "build-equivalence-interface": true,
 	"bundle-id": true, "cxxabi": true, "enclosure": true, "enclosure-url": true, "feed": true, "floor": true,
-	"go-trimpath": true, "hold": true, "identifier": true, "ingredients": true, "install-path": true,
-	"kext-sig-exception": true, "launchd-label": true, "length": true, "line": true, "macho-upstream-path": true, "manifest": true,
+	"go-trimpath": true, "hold": true, "host-archive": true, "host-archive-name": true, "identifier": true, "ingredients": true, "install-path": true,
+	"kext-sig-exception": true, "launchd-label": true, "libcxx-boundary": true, "length": true, "line": true, "macho-upstream-path": true, "manifest": true,
 	"no-standalone": true, "notes": true, "objc-api": true, "on-target": true, "pin": true, "repository": true,
 	"requires-on-host": true, "scheme": true, "sdk-pin": true, "self-upstream-exclude": true, "slim-host": true,
 	"staged-by": true, "standalone-install-name": true, "standalone-text": true, "unlinked": true, "updater": true,

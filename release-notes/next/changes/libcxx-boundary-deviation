@@ -1,0 +1,1 @@
+A product can now declare an exception to the libcxx-boundary, host-archive or host-archive-name artifact checks without the conventions check rejecting it.
