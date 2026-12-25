@@ -18,6 +18,7 @@ type grandfatherKey struct {
 var grandfatherKeys = map[string]grandfatherKey{
 	"apple-clang":                   {rule: "apple-clang-declared"},
 	"artifact-conformance":          {rule: "pkg-conformance"},
+	"publish-conformance":           {rule: "publish-conformance"},
 	"checkout-full-history":         {rule: "checkout-full-history"},
 	"clone-pinned":                  {rule: "no-vendored-clone-pinned"},
 	"trust-line":                    {rule: "trust-line"},

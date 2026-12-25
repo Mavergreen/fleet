@@ -184,7 +184,7 @@ var shellAlsoConsults = map[string]bool{"on-target": true, "unprotected-main": t
 // TestConsultedKeysMatchSources keeps it equal to the literals in the rules' sources.
 var consultedKeys = []string{
 	"apple-clang", "artifact-conformance", "job-name", "macos-long", "macos-runner", "macos-unscoped", "macos-ungated", "msc-template", "on-host", "packager", "publish-needs-on-pr",
-	"pkg-builder-library", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
+	"pkg-builder-library", "publish-conformance", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
 	"renovate-path", "rosetta", "sdk-names", "shared-launcher-template", "skipped-need", "shipyard-cmake-only", "toolchain-names", "unpinned",
 	"unprotected-main",
 }

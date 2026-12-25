@@ -74,6 +74,7 @@ func Rules() []Rule {
 		{"notes-shared", notesShared},
 		{"ci-calls-gate", ciCallsGate},
 		{"pkg-conformance", pkgConformance},
+		{"publish-conformance", publishConformance},
 		{"msc-canonical", mscCanonical},
 		{"shared-launcher-canonical", sharedLauncherCanonical},
 		{"pkg-staged", pkgStaged},

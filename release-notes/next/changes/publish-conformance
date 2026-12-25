@@ -1,0 +1,1 @@
+Checking a repo now fails a release that publishes without checking what it ships against the family's package rules.
