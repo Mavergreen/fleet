@@ -68,6 +68,7 @@ func Rules() []Rule {
 		{"version-derived", versionDerived},
 		{"version-check-job", versionCheckJob},
 		{"version-check-if-merged", versionCheckIfMerged},
+		{"version-check-as-main-version", versionCheckAsMainVersion},
 		{"retry-release-called", retryReleaseCalled},
 		{"decision-token", decisionToken},
 		{"signing-scanned", signingScanned},
