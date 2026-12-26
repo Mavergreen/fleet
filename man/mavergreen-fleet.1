@@ -545,6 +545,29 @@ or declare
 .Pp
 Among its Renovate rules:
 .Bl -tag -width Ds
+.It Ql renovate-runs-once
+A workflow with both
+.Ql push
+and
+.Ql pull_request
+triggers whose
+.Ql push
+filter takes
+.Ql renovate/** ,
+so each Renovate branch runs it twice: no branch filter,
+.Ql **
+with no
+.Ql !renovate/**
+after it, or a
+.Ql branches-ignore
+that leaves
+.Ql renovate/**
+out.
+A repo with no Renovate config, or one whose config sets
+.Ql automergeType
+to
+.Ql branch ,
+is exempt.
 .It Ql renovate-extract-literal
 A custom manager on the
 .Ql github-releases ,
