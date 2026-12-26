@@ -54,6 +54,7 @@ var grandfatherKeys = map[string]grandfatherKey{
 	"upstream-file-both-places":     {rule: "upstream-file-both-places"},
 	"upstream-literal":              {rule: "upstream-version-not-hardcoded"},
 	"version-check-as-main-version": {rule: "version-check-as-main-version"},
+	"renovate-runs-once":            {rule: "renovate-runs-once"},
 	"version-check-if-merged":       {rule: "version-check-if-merged"},
 	"vm-hand-list":                  {rule: "vm-installs-closure"},
 }

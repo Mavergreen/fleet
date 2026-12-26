@@ -1,0 +1,1 @@
+Checking a repo now fails one whose automatic dependency updates each run their checks twice, once on the branch and once on its pull request.
