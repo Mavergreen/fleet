@@ -117,6 +117,7 @@ func Rules() []Rule {
 		{"release-decision-used", releaseDecisionUsed},
 		{"repackage-with-decision", repackageWithDecision},
 		{"apple-clang-declared", appleClangDeclared},
+		{"bundle-id-source", bundleIDSource},
 		{"deviation-unused", deviationUnused},
 		{"linux-gate-runs-notes", linuxGateRunsNotes},
 		{"checkout-full-history", checkoutFullHistory},

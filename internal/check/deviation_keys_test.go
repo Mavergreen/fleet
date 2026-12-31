@@ -35,6 +35,7 @@ func keyCases() []keyCase {
 		{"apple-clang", "build/x.sh", "apple-clang-declared", appleClangDeclared, map[string]string{"build/x.sh": "CC=/usr/bin/clang\n"}, "", nil, ""},
 		{"apple-clang", ".github/workflows/ci.yml", "apple-clang-declared", appleClangDeclared, map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    runs-on: macos-latest\n    steps:\n      - run: CC=clang make\n"}, "", nil, ""},
 		{"artifact-conformance", releaseKey, "pkg-conformance", pkgConformance, map[string]string{"build/package.sh": pkgsh}, "", nil, "check-artifact-conformance.sh"},
+		{"bundle-id", "com.schmonz.hvf", "bundle-id-source", bundleIDSource, map[string]string{"kext/Info.plist": "<plist><dict><key>CFBundleIdentifier</key><string>com.schmonz.hvf</string></dict></plist>\n"}, "", nil, "CFBundleIdentifier"},
 		{"macos-long", "w.yml:mac", "macos-job-shape", macosJobShape, macWf("workflow_dispatch", "    runs-on: macos-26\n    timeout-minutes: 60\n"), "", nil, ""},
 		{"macos-unscoped", "w.yml:mac", "macos-job-shape", macosJobShape, macWf("push", "    runs-on: macos-26\n    timeout-minutes: 30\n"), "", nil, ""},
 		{"job-name", "w.yml:vm-test", "job-names", jobNames, namedJob("vm-test", jnVM), "", nil, ""},

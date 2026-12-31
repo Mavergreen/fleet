@@ -178,12 +178,12 @@ next:
 }
 
 // shellAlsoConsults is every consulted key read where deviation-unused cannot see (a script, the audit).
-var shellAlsoConsults = map[string]bool{"on-target": true, "unprotected-main": true}
+var shellAlsoConsults = map[string]bool{"bundle-id": true, "on-target": true, "unprotected-main": true}
 
 // consultedKeys is every deviation check a Go rule consults through deviated or excused;
 // TestConsultedKeysMatchSources keeps it equal to the literals in the rules' sources.
 var consultedKeys = []string{
-	"apple-clang", "artifact-conformance", "job-name", "macos-long", "macos-runner", "macos-unscoped", "macos-ungated", "msc-template", "on-host", "packager", "publish-needs-on-pr",
+	"apple-clang", "artifact-conformance", "bundle-id", "job-name", "macos-long", "macos-runner", "macos-unscoped", "macos-ungated", "msc-template", "on-host", "packager", "publish-needs-on-pr",
 	"pkg-builder-library", "publish-conformance", "product-layout", "registry-read", "release-decision", "renovate-automerge-off",
 	"renovate-path", "rosetta", "sdk-names", "shared-launcher-template", "skipped-need", "shipyard-cmake-only", "toolchain-names", "unpinned",
 	"unprotected-main",
@@ -194,7 +194,7 @@ var consultedKeys = []string{
 // keeps it covering what the scripts read.
 var shellKeys = map[string]bool{
 	"arm64": true, "arm64-pure-go": true, "base": true, "build-equivalence": true, "build-equivalence-interface": true,
-	"bundle-id": true, "cxxabi": true, "enclosure": true, "enclosure-url": true, "feed": true, "floor": true,
+	"cxxabi": true, "enclosure": true, "enclosure-url": true, "feed": true, "floor": true,
 	"go-trimpath": true, "hold": true, "host-archive": true, "host-archive-name": true, "identifier": true, "ingredients": true, "install-path": true,
 	"kext-sig-exception": true, "launchd-label": true, "libcxx-boundary": true, "length": true, "line": true, "macho-upstream-path": true, "manifest": true,
 	"no-standalone": true, "notes": true, "objc-api": true, "on-target": true, "pin": true, "repository": true,
